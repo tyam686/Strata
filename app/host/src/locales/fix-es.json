@@ -72,5 +72,7 @@
  "fx85": "Abre «Detalles» para ver el motivo.",
  "fxec1": "Hay un motor más nuevo para este ordenador. Sus modelos y ajustes se conservan.",
  "fxec2": "Descargue primero los modelos en ejecución.",
-  "fx86": "Resume los mensajes anteriores para que la conversación vaya más rápido y vuelva a tener espacio"
+ "fx86": "Resume los mensajes anteriores para que la conversación vaya más rápido y vuelva a tener espacio",
+ "fx87": "Respuestas más rápidas en tarjetas GTX serie 10",
+ "fx88": "Los ajustes medidos más rápidos para este modelo en una tarjeta GTX serie 10: rotación de intercambio de expertos, el grupo de expertos de CPU KQ256, las tablas de kernels Pascal, la precarga de KV, la caché de límites de mensajes y los puntos de control asíncronos. Desactívalo para usar los valores predeterminados del motor."
 }

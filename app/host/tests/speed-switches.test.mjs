@@ -18,10 +18,13 @@ const ENV = {      // what each switch writes outside its default
   faster_long_prompts: { STRATA_KVA: '1' },
   faster_12gb_nvidia: { STRATA_ROUTE_PRIOR: '1.5' },
   faster_radeon_9000: { STRATA_PCIE_FRAC_DEFAULT: 'old' },
+  faster_pascal_answers: { STRATA_EXCHANGE_ROTATE: '0', STRATA_KQ256: '0', STRATA_MMQ_KQ: '0', STRATA_IQ_STAGE_TABLES: '0', STRATA_PATTN_SM60: '0',
+                           STRATA_DOWN_WS: '0', STRATA_KV_PREFETCH: '0', STRATA_CACHE_MESSAGE_BOUNDARY: '0', STRATA_QSA_ROWS: '0', STRATA_CKPT_ASYNC: '0',
+                           STRATA_RAM_ADAPT: '0', STRATA_FILE_RELEASE: '0' },   // this fork's GTX 10-series set for Qwen4-35B-A3B, on by default
 };
 /* (0.2.16: the picture reader row is gone with llama.cpp's reader, so every row is a Speed row.) */
 const speed = rows => rows.filter(s => !s.choices);
-const DEFAULT = { faster_long_prompts: 'off', faster_12gb_nvidia: 'off', faster_radeon_9000: 'on' };
+const DEFAULT = { faster_long_prompts: 'off', faster_12gb_nvidia: 'off', faster_radeon_9000: 'on', faster_pascal_answers: 'on' };
 const RTX3060 = { index: 0, name: 'NVIDIA GeForce RTX 3060', vendor: 'nvidia', arch: '86', vram_gb: 12 };
 const R9700 = { index: 0, name: 'AMD Radeon AI PRO R9700', vendor: 'amd', arch: 'gfx1201', vram_gb: 32 };
 const RX7900 = { index: 0, name: 'AMD Radeon RX 7900 XTX', vendor: 'amd', arch: 'gfx1100', vram_gb: 24 };

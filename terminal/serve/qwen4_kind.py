@@ -538,6 +538,45 @@ def _windows_gfx12(cfg: dict | None) -> bool:
         return False
 
 
+PASCAL_SPEED_ENV = {
+    "STRATA_EXCHANGE_ROTATE": "1", "STRATA_KQ256": "1", "STRATA_MMQ_KQ": "1", "STRATA_IQ_STAGE_TABLES": "1",
+    "STRATA_PATTN_SM60": "1", "STRATA_DOWN_WS": "1", "STRATA_KV_PREFETCH": "1", "STRATA_CACHE_MESSAGE_BOUNDARY": "1",
+    "STRATA_QSA_ROWS": "1", "STRATA_CKPT_ASYNC": "1", "STRATA_RAM_ADAPT": "1", "STRATA_FILE_RELEASE": "1",
+}
+PASCAL_SPEED_NOTE = ("the GTX 10-series speed set is on by default for this model (expert-swap rotation, KQ256, the Pascal tables, KV prefetch, "
+                     "the message-boundary cache, QSA rows, async checkpoints, RAM adaptation, file release); set any of its names to 0 in the "
+                     "config's env (or the environment) to turn it off")
+
+
+def _pascal_cuda() -> bool:
+    """A CUDA start on a GTX 10-series (Pascal, sm_60-62) card, from the CUDA devices the engine would use; False when they cannot be read."""
+    try:
+        from strata_control import engine_component
+        archs = [str(a).lower().removeprefix("sm_") for a in engine_component.cuda_archs_present()]
+        return bool(archs) and all(a in ("60", "61", "62") for a in archs)
+    except Exception:                                      # noqa: BLE001 - a card that cannot be read changes nothing
+        return False
+
+
+def with_pascal_speed_env(cfg: dict | None, env: dict, *, pascal: bool | None = None, announce: bool = True) -> dict:
+    """`env` with the GTX 10-series (Pascal) speed set for a Qwen4-35B-A3B CUDA start, when nothing names it (the person's own value, 0 included,
+    and the run config's env stay).  The set is the one measured fastest on the GSQ-RCO / IQ3_XXS packs on a GTX 1060: expert-swap rotation
+    (STRATA_EXCHANGE_ROTATE), the KQ256 CPU expert pool, the Pascal kernel tables (IQ_STAGE_TABLES / PATTN_SM60 / DOWN_WS), MMQ_KQ, KV prefetch,
+    the message-boundary cache, QSA rows, async checkpoints, RAM adaptation and the Windows file release.  Any one of the names in `env` means
+    the person is managing that set by hand: nothing is written then, whole and not name by name, so a hand-set value never meets a default.
+    The Expert-settings switch of the app and the Terminal's Advanced table write the same names with 0 to turn it off (strata_control/speed_switches.py)."""
+    if not is_qwen4(cfg) or str((cfg or {}).get("backend") or "").lower() != "cuda" or any(name in env for name in PASCAL_SPEED_ENV):
+        return env
+    if pascal is None:
+        pascal = _pascal_cuda()
+    if not pascal:
+        return env
+    env.update(PASCAL_SPEED_ENV)
+    if announce:
+        print(f"[strata] Qwen4-35B-A3B: {PASCAL_SPEED_NOTE}", flush=True)
+    return env
+
+
 def with_verify_async_env(cfg: dict | None, env: dict, *, windows: bool | None = None, gfx12: bool | None = None, announce: bool = True) -> dict:
     """`env` with STRATA_VERIFY_ASYNC_LAUNCH=1 for a Qwen4 start of the HIP engine on a Windows Radeon RX 9000, when nothing names it (the person's own value, 0 included, and the run config's env stay).
     Without it the first verify window's graph is launched from the main thread, which is also the one that must serve the graph's CPU doorbells: on these cards about half the starts hung there

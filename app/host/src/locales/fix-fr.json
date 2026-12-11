@@ -72,5 +72,7 @@
  "fx85": "Ouvrez « Détails » pour voir la raison.",
  "fxec1": "Un moteur plus récent est disponible pour cet ordinateur. Vos modèles et vos réglages ne changent pas.",
  "fxec2": "Déchargez d’abord vos modèles en cours d’exécution.",
-  "fx86": "Résumer les anciens messages pour que la conversation soit plus rapide et retrouve de la place"
+ "fx86": "Résumer les anciens messages pour que la conversation soit plus rapide et retrouve de la place",
+ "fx87": "Réponses plus rapides sur les cartes GTX série 10",
+ "fx88": "Les réglages mesurés les plus rapides pour ce modèle sur une carte GTX série 10 : rotation de l'échange des experts, le pool d'experts KQ256 du processeur, les tables de noyaux Pascal, la prélecture KV, le cache de limites de messages et les points de contrôle asynchrones. Désactivez pour revenir aux valeurs par défaut du moteur."
 }

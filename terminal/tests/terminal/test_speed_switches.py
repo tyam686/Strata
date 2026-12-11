@@ -27,8 +27,12 @@ ENV = {      # what each switch writes outside its default
     "inkling_turbo": {"STRATA_INK_TAIL_SKIP": "turbo"},        # Inkling opt-in tail skip, Terminal only (test_turbo_flags.py)
     "inkling_fast_kernels": {"STRATA_INK_FAST_KERNELS": "1"},   # Inkling opt-in fast kernel set of the R9700, Terminal only (test_fast_kernels_flag.py)
     "qwen_defaults_026": {"STRATA_DEFAULTS": "026"},         # the Terminal's troubleshooting switch: not in the app
+    "faster_pascal_answers": {name: "0" for name in (           # this fork's GTX 10-series set for Qwen4-35B-A3B, on by default: what its Off writes
+        "STRATA_EXCHANGE_ROTATE", "STRATA_KQ256", "STRATA_MMQ_KQ", "STRATA_IQ_STAGE_TABLES", "STRATA_PATTN_SM60", "STRATA_DOWN_WS",
+        "STRATA_KV_PREFETCH", "STRATA_CACHE_MESSAGE_BOUNDARY", "STRATA_QSA_ROWS", "STRATA_CKPT_ASYNC", "STRATA_RAM_ADAPT", "STRATA_FILE_RELEASE")},
 }
-DEFAULT = {"faster_long_prompts": "off", "faster_12gb_nvidia": "off", "faster_radeon_9000": "on", "route_tail_skip": "off", "inkling_turbo": "off", "inkling_fast_kernels": "off", "qwen_defaults_026": "off"}
+DEFAULT = {"faster_long_prompts": "off", "faster_12gb_nvidia": "off", "faster_radeon_9000": "on", "route_tail_skip": "off", "inkling_turbo": "off", "inkling_fast_kernels": "off", "qwen_defaults_026": "off",
+          "faster_pascal_answers": "on"}
 RTX3060 = {"name": "NVIDIA GeForce RTX 3060", "vendor": "nvidia", "arch": "86", "vram_gb": 12.0}
 RTX4070S = {"name": "NVIDIA GeForce RTX 4070 SUPER", "vendor": "nvidia", "arch": "89", "vram_gb": 12.0}
 RTX4060TI16 = {"name": "NVIDIA GeForce RTX 4060 Ti 16GB", "vendor": "nvidia", "arch": "89", "vram_gb": 16.0}

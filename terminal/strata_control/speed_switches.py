@@ -88,6 +88,16 @@ SWITCHES: tuple[Switch, ...] = (
     Switch("qwen_defaults_026", "Qwen: 0.2.6 behaviour",
            "Starts every Qwen speed setting new in 0.2.7 the way 0.2.6 did, for troubleshooting. Use it if something that worked before no longer does.",
            (("STRATA_DEFAULTS", "026"),), "qwen-any", default="off", terminal_only=True),
+    # This fork (owner): the measured set for Qwen4-35B-A3B (the GSQ-RCO / IQ3_XXS packs) on a GTX 10-series (Pascal, sm_61) card.  On by
+    # default: every engine start of the family on such a card gets the set through serve/qwen4_kind.with_pascal_speed_env() when nothing
+    # names it (the person's own value, 0 included, and the run config's env stay).  The entries below are what the switch writes when it is
+    # turned OFF, so Off is a real state in the file and not a hidden default: a name with 0 in the config's env keeps the whole set off.
+    Switch("faster_pascal_answers", "Faster answers on GTX 10-series cards",
+           "The settings measured fastest for this model on a GTX 10-series card: expert-swap rotation, the KQ256 CPU expert pool, the Pascal "
+           "kernel tables, KV prefetch, the message-boundary cache and async checkpoints. Turn off to run the plain engine defaults.",
+           tuple(("STRATA_" + name, "0") for name in (
+               "EXCHANGE_ROTATE", "KQ256", "MMQ_KQ", "IQ_STAGE_TABLES", "PATTN_SM60", "DOWN_WS", "KV_PREFETCH",
+               "CACHE_MESSAGE_BOUNDARY", "QSA_ROWS", "CKPT_ASYNC", "RAM_ADAPT", "FILE_RELEASE")), "qwen4-pascal", default="on"),
 )
 
 BY_ID = {s.id: s for s in SWITCHES}
@@ -95,6 +105,7 @@ BY_ID = {s.id: s for s in SWITCHES}
 _GFX12 = re.compile(r"^gfx120[01]$", re.IGNORECASE)
 _R9700 = re.compile(r"\bR97\d{2}\b", re.IGNORECASE)
 _RADEON_9000 = re.compile(r"\b(?:RX\s*9\d{3}|AI\s*PRO\s*R97\d{2}|R97\d{2})\b", re.IGNORECASE)
+_PASCAL_GPU = re.compile(r"\b(?:GTX\s*10\d{2}|GT\s*1030|Quadro\s*P\d{3}|Tesla\s*P\d{2})\b", re.IGNORECASE)
 
 
 def _small_nvidia(gpus: Iterable[Mapping[str, Any]] | None) -> bool:
@@ -121,6 +132,17 @@ def _radeon_9000(gpus: Iterable[Mapping[str, Any]] | None) -> bool:
     return False
 
 
+def _pascal_gpu(gpus: Iterable[Mapping[str, Any]] | None) -> bool:
+    """A GTX 10-series (Pascal) card: its sm_60-62 arch where the list carries one, else the GTX 10xx / Quadro P / Tesla P name."""
+    for g in gpus or []:
+        arch = str(g.get("arch") or "").lower().removeprefix("sm_")
+        if arch in ("60", "61", "62"):
+            return True
+        if _PASCAL_GPU.search(str(g.get("name") or "")):
+            return True
+    return False
+
+
 def applies(switch: Switch | str, cfg: Mapping[str, Any] | None, gpus: Iterable[Mapping[str, Any]] | None, backend: str | None = None) -> bool:
     """Does the switch make sense for this model on this PC? ``backend`` is the engine's (cuda, hip, sycl, metal, cpu); the run config's own wins.
     "Faster long prompts" is for Qwen3.8-Flash-Next models only (a config without an "arch")."""
@@ -128,6 +150,13 @@ def applies(switch: Switch | str, cfg: Mapping[str, Any] | None, gpus: Iterable[
     from strata_control import retired
     if retired.config_reason(cfg):                   # a DeepSeek config (strata_control/retired.py): this Strata does not run it
         return False
+    if sw.only == "qwen4-pascal":
+        # the Qwen4-35B-A3B family's own engine path: arch qwen4exp_q4_lite (the .strata builds) or the strata-q4-lite engine component the
+        # GGUF build references (serve/qwen4_kind.is_qwen4 reads the same; the app's context carries the arch only, so the app's row needs it).
+        cfg = cfg or {}
+        exe = str(cfg.get("exe") or "")
+        family = cfg.get("arch") == "qwen4exp_q4_lite" or exe == "component:strata-q4-lite" or exe.startswith("component:strata-q4-lite/")
+        return family and ((cfg.get("backend") or backend) == "cuda") and _pascal_gpu(gpus)
     if sw.only == "qwen-any":
         return True
     backend = (cfg or {}).get("backend") or backend

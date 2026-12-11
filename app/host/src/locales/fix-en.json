@@ -72,5 +72,7 @@
  "fx85": "Open Details to see why.",
  "fxec1": "A newer engine is available for this computer. Your models and settings stay as they are.",
  "fxec2": "Unload your running models first.",
-  "fx86": "Summarize the older messages so the chat is faster and has room again"
+ "fx86": "Summarize the older messages so the chat is faster and has room again",
+ "fx87": "Faster answers on GTX 10-series cards",
+ "fx88": "The settings measured fastest for this model on a GTX 10-series card: expert-swap rotation, the KQ256 CPU expert pool, the Pascal kernel tables, KV prefetch, the message-boundary cache and async checkpoints. Turn off to run the plain engine defaults."
 }

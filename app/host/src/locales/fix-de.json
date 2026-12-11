@@ -72,5 +72,7 @@
  "fx85": "Unter „Details“ steht der Grund.",
  "fxec1": "Für diesen Computer gibt es eine neuere Engine. Ihre Modelle und Einstellungen bleiben unverändert.",
  "fxec2": "Beenden Sie zuerst Ihre laufenden Modelle.",
-  "fx86": "Ältere Nachrichten zusammenfassen, damit die Unterhaltung wieder schneller ist und Platz hat"
+ "fx86": "Ältere Nachrichten zusammenfassen, damit die Unterhaltung wieder schneller ist und Platz hat",
+ "fx87": "Schnellere Antworten auf GTX-10-Karten",
+ "fx88": "Die auf einer GTX-10-Karte für dieses Modell am schnellsten gemessenen Einstellungen: Rotation beim Expertenaustausch, der KQ256-CPU-Expertenpool, die Pascal-Kerneltabellen, KV-Vorabladen, der Nachrichtengrenzen-Cache und asynchrone Prüfpunkte. Ausschalten für die Standardwerte der Engine."
 }
