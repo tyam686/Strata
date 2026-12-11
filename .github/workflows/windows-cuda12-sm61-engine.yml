@@ -1,0 +1,55 @@
+name: Windows engine (CUDA 12.8, GTX 10-series)
+
+# This fork's build for a Pascal card (GTX 1060 6 GB, sm_61): the cuda12 engine package with the architecture list narrowed to it.
+# tools/packaging/build_cuda_windows.py owns every step of the release build (the engine configure line, strata, the picture reader,
+# BUILD.json, package_engine.py with the CUDA DLLs); ARCHS=61 pins the machine code to the card, and the cuda12 variant carries
+# -DSTRATA_EXPERIMENTAL_SM60=ON itself. The uploaded artifact is the engine zip the Desktop app's engine component installs.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, pascal-gsq-profile]
+    paths:
+      - .github/workflows/windows-cuda12-sm61-engine.yml
+      - engine/**
+      - tools/packaging/build_cuda_windows.py
+      - tools/packaging/package_engine.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: win-sm61-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: CUDA 12.8 engine zip (sm_61)
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      ARCHS: '61'
+      BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: CUDA 12.8 toolkit (nvcc, cudart, nvrtc)
+        run: |
+          $installer = "$env:RUNNER_TEMP\cuda_12.8.1.exe"
+          Invoke-WebRequest -Uri "https://developer.download.nvidia.com/compute/cuda/12.8.1/network_installers/cuda_12.8.1_windows_network.exe" -OutFile $installer
+          Start-Process -FilePath $installer -ArgumentList '-s','cuda_nvcc','cuda_cudart','cuda_nvrtc' -Wait -NoNewWindow
+          $cuda = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8"
+          Add-Content $env:GITHUB_ENV "CUDA_PATH=$cuda"
+          Add-Content $env:GITHUB_ENV "CUDA_PATH_V12_9=$cuda"   # build_cuda_windows.py reads CUDA_PATH_V12_9, or CUDA_PATH
+          & "$cuda\bin\nvcc.exe" --version | Select-Object -Last 2
+      - name: Build the engine package
+        run: py -3 tools\packaging\build_cuda_windows.py cuda12
+        env:
+          COMMIT: ${{ github.sha }}
+      - name: Upload the engine package
+        uses: actions/upload-artifact@v4
+        with:
+          name: strata-engine-windows-cuda12-sm61
+          path: out-engine-win-cuda12/*
+          if-no-files-found: error
