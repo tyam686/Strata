@@ -51,6 +51,11 @@ VARIANTS = {
 }
 VCVARS = [Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / r"Microsoft Visual Studio\2022\BuildTools",
           Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / r"Microsoft Visual Studio\2022\Community",
+          # this fork: the CI's windows-2025 image ships Visual Studio Enterprise 2022 (C:\Program Files\Microsoft Visual
+          # Studio\2022\Enterprise, 17.14 per the runner-images list), which the BuildTools/Community list never finds;
+          # Professional covers the other stock images the same way. A dev box with BuildTools or Community matches first.
+          Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / r"Microsoft Visual Studio\2022\Enterprise",
+          Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / r"Microsoft Visual Studio\2022\Professional",
           Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / r"Microsoft Visual Studio\2022\BuildTools"]
 
 
