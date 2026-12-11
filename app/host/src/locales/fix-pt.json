@@ -73,6 +73,8 @@
  "fxec1": "Há um motor mais recente para este computador. Seus modelos e configurações permanecem como estão.",
  "fxec2": "Descarregue primeiro os modelos em execução.",
  "fx86": "Resumir as mensagens antigas para a conversa ficar mais rápida e voltar a ter espaço",
- "fx87": "Respostas mais rápidas em placas GTX série 10",
- "fx88": "As definições medidas como mais rápidas para este modelo numa placa GTX série 10: rotação da troca de especialistas, o conjunto de especialistas KQ256 na CPU, as tabelas de kernels Pascal, a pré-leitura de KV, a cache de limites de mensagens e os pontos de controlo assíncronos. Desligue para usar os valores predefinidos do motor."
+ "fx72": "Respostas mais rápidas no GSQ-RCO IQ3_XXS",
+ "fx75": "Prompts longos mais rápidos no GSQ-RCO IQ3_XXS",
+ "fx77": "Executa as sete vias rápidas medidas deste arquivo: as trocas de especialistas entre a placa e a memória, os pontos de verificação após uma edição e as transferências do prompt. As respostas ficam iguais. Desligado por padrão: a instalação deste fork as grava para este arquivo, e desligar remove de novo.",
+ "fx78": "Lê os prompts muito longos deste arquivo mais rápido aproximando as últimas camadas do modelo. As respostas sobre documentos longos podem perder ou confundir detalhes. Desligado por padrão: a instalação deste fork o grava para este arquivo, e desligar remove de novo."
 }

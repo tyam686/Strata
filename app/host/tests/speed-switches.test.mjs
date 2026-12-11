@@ -18,25 +18,40 @@ const ENV = {      // what each switch writes outside its default
   faster_long_prompts: { STRATA_KVA: '1' },
   faster_12gb_nvidia: { STRATA_ROUTE_PRIOR: '1.5' },
   faster_radeon_9000: { STRATA_PCIE_FRAC_DEFAULT: 'old' },
-  faster_pascal_answers: { STRATA_EXCHANGE_ROTATE: '0', STRATA_KQ256: '0', STRATA_MMQ_KQ: '0', STRATA_IQ_STAGE_TABLES: '0', STRATA_PATTN_SM60: '0',
-                           STRATA_DOWN_WS: '0', STRATA_KV_PREFETCH: '0', STRATA_CACHE_MESSAGE_BOUNDARY: '0', STRATA_QSA_ROWS: '0', STRATA_CKPT_ASYNC: '0',
-                           STRATA_RAM_ADAPT: '0', STRATA_FILE_RELEASE: '0' },   // this fork's GTX 10-series set for Qwen4-35B-A3B, on by default
+  gsq_hybrid_speed: { STRATA_EXCHANGE_ROTATE: '1', STRATA_KQ256: '1', STRATA_CACHE_MESSAGE_BOUNDARY: '1', STRATA_KV_PREFETCH: '1', STRATA_TINY_CACHE: '1', STRATA_CKPT_ASYNC: '1', STRATA_FILE_RELEASE: '1' },   // this fork: the GSQ-RCO-IQ3_XXS build's own stack
+  gsq_long_prompts: { STRATA_KVA: '1', STRATA_KVA_ANY_MODEL: '1' },   // this fork: the same build's KVA pair
 };
 /* (0.2.16: the picture reader row is gone with llama.cpp's reader, so every row is a Speed row.) */
 const speed = rows => rows.filter(s => !s.choices);
-const DEFAULT = { faster_long_prompts: 'off', faster_12gb_nvidia: 'off', faster_radeon_9000: 'on', faster_pascal_answers: 'on' };
+const DEFAULT = { faster_long_prompts: 'off', faster_12gb_nvidia: 'off', faster_radeon_9000: 'on', gsq_hybrid_speed: 'off', gsq_long_prompts: 'off' };
 const RTX3060 = { index: 0, name: 'NVIDIA GeForce RTX 3060', vendor: 'nvidia', arch: '86', vram_gb: 12 };
 const R9700 = { index: 0, name: 'AMD Radeon AI PRO R9700', vendor: 'amd', arch: 'gfx1201', vram_gb: 32 };
 const RX7900 = { index: 0, name: 'AMD Radeon RX 7900 XTX', vendor: 'amd', arch: 'gfx1100', vram_gb: 24 };
 const RTX = { index: 0, name: 'NVIDIA GeForce RTX 4090', vendor: 'nvidia', arch: '89', vram_gb: 24 };
 const STRIX = { index: 0, name: 'AMD Radeon 8060S', vendor: 'amd', arch: 'gfx1151', vram_gb: 96, uma: true };
 
-test('there are exactly five switches in the app, the picture reader among them (the Terminal has one more); each writes the engine names of the contract and has its default (KVA and the 12 GB routing off, the other two on)', () => {
+test('there are exactly five switches in the app, the picture reader among them (the Terminal has one more); each writes the engine names of the contract and has its default (KVA and the 12 GB routing off, the other two on), plus this fork\'s two GSQ-RCO-IQ3_XXS switches for that build only', () => {
   assert.deepEqual(SPEED_SWITCHES.map(s => s.id), Object.keys(ENV));
   for (const sw of SPEED_SWITCHES) {
     assert.deepEqual(sw.env, ENV[sw.id], sw.id);
     assert.equal(sw.default, DEFAULT[sw.id], sw.id);
   }
+});
+
+test('this fork: the two GSQ-RCO-IQ3_XXS switches show for that build\'s config on a CUDA build, and nothing else; a GSQ-RCO IQ3_XXS environment the fork\'s setup wrote reads as On and Off removes every entry', () => {
+  const ids = context => speedSwitchRows({}, context).map(r => r.id);
+  const GSQ = { backend: 'cuda', gpus: [RTX], arch: 'qwen4exp_q4_lite', model: 'qwen4-35b-a3b-gsq-rco-iq3_xxs' };
+  assert.deepEqual(ids(GSQ), ['gsq_hybrid_speed', 'gsq_long_prompts']);
+  assert.deepEqual(ids({ ...GSQ, backend: 'hip' }), [], 'the engine paths are the NVIDIA ones');
+  assert.deepEqual(ids({ ...GSQ, backend: 'sycl' }), []);
+  assert.deepEqual(ids({ ...GSQ, model: 'qwen4-35b-a3b-gsq-rco-iq3_s' }), [], 'another GSQ quant: not this build');
+  assert.deepEqual(ids({ backend: 'cuda', gpus: [RTX] }), ['faster_long_prompts'], 'the generic rows never show beside the build\'s own');
+  // what the fork's setup writes for the build reads as On, and turning the switch Off removes every entry
+  assert.equal(speedSwitchIsOn(ENV.gsq_hybrid_speed, 'gsq_hybrid_speed'), true);
+  assert.equal(speedSwitchIsOn(ENV.gsq_long_prompts, 'gsq_long_prompts'), true);
+  assert.deepEqual(setSpeedSwitch(ENV.gsq_hybrid_speed, 'gsq_hybrid_speed', false), {});
+  assert.deepEqual(setSpeedSwitch(ENV.gsq_long_prompts, 'gsq_long_prompts', false), {});
+  assert.equal(speedSwitchIsOn({ STRATA_KVA: '1' }, 'gsq_long_prompts'), false, 'a KVA entry without its ANY_MODEL pair is not the switch\'s state');
 });
 
 test('the Terminal\'s Qwen "0.2.6 behaviour" switch is not in the app', () => {
@@ -108,7 +123,12 @@ test('each switch outside its default yields exactly its entries and nothing els
     assert.deepEqual(other, { ...env, ...ENV[sw.id] }, sw.id);
     assert.equal(speedSwitchIsSet(other, sw.id), true);
     assert.equal(speedSwitchIsOn(other, sw.id), sw.default !== 'on');
-    for (const another of SPEED_SWITCHES) if (another.id !== sw.id) assert.equal(speedSwitchIsSet(other, another.id), false, `${sw.id} does not touch ${another.id}`);
+    // this fork's gsq_long_prompts shares STRATA_KVA with the generic faster_long_prompts (the two never show for the same
+    // model: the build's config has arch qwen4exp_q4_lite, a Flash-Next config has none), so a shared name reads as set for
+    // the switch that needs only it; switches that share no entry must not cross-read.
+    for (const another of SPEED_SWITCHES) if (another.id !== sw.id && !Object.keys(another.env).some(n => n in sw.env)) {
+      assert.equal(speedSwitchIsSet(other, another.id), false, `${sw.id} does not touch ${another.id}`);
+    }
     const back = setSpeedSwitch(other, sw.id, sw.default === 'on');
     assert.deepEqual(back, env, sw.id);
     assert.equal(JSON.stringify(back), JSON.stringify(env), 'byte for byte, key order included');

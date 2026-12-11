@@ -8335,6 +8335,19 @@ def write_setup_config(cfg_path: Path, cfg: dict, source: Path | None = None, ex
     kept = carry_over(old, cfg, explicit) if old is not None else []
     if old is None:
         carry_user_args({}, cfg, explicit)              # a first install: only what this run's command line sets (nothing to report as kept)
+    # this fork's model-scoped reasoning default for the GSQ-RCO-IQ3_XXS build (qwen4_family.gsq_reasoning_defaults): the
+    # thinking budget, applied AFTER carry_over and only to a key absent from both the finished config and the old one, so a
+    # value the person chose or the app wrote (the Responses group's "reasoning_budget_tokens") is never touched.  The build's
+    # own effort default ("low") rides qwen4_effort's fallback instead, where the person's --effort / --thinking wins.
+    try:
+        _gsq_build = qwen4_family.build_of_model_name(str(cfg.get("model_name") or "")) or qwen4_family.build_of_config(cfg)
+    except Exception:                                    # noqa: BLE001 - never let a default block an install
+        _gsq_build = None
+    if _gsq_build:
+        for _k, _v in qwen4_family.gsq_reasoning_defaults(_gsq_build).items():
+            if _k not in cfg and (old is None or _k not in old):
+                cfg[_k] = _v
+                kept.append(_k)
     if after_carry is not None:                        # a check of the finished argument list (the person's own options are in it now)
         after_carry(cfg)
     state_epoch.stamp(cfg)                             # which generation of defaults these options were planned with (strata_control/state_epoch.py)
@@ -12476,15 +12489,18 @@ def install_qwen4_gguf(a, family, fam, gpu, hip, amd, cuda_tk, port, adopted, *,
         warn(f"the picture reader program ({VEXE}) is not in the engine package yet: pictures are off for now")
         mmproj = None
     spec_k = qwen4_fit.mtp_spec_k((gpu or {}).get("name"))                  # K = 3 on every card (Q4-SMALL's matrix), a per-card override in qwen4_fit.MTP_SPEC_BY_CARD
-    args = qwen4_family.gguf_engine_args(trunk, shard2, pack=pack, profile=profile, vision=mmproj, loop=loop_path, ctx=ctx, kv=kv, vram_gb=None if unified else vram_gib, ram_gb=ram_gib, unified=unified, backend=backend)         # the MTP runtime is a config key, turned into --mtp <rt> --spec 4 --spec-min-p 0.5 (in place of --spec 2) at the start
+    args = qwen4_family.gguf_engine_args(trunk, shard2, pack=pack, profile=profile, vision=mmproj, loop=loop_path, ctx=ctx, kv=kv, vram_gb=None if unified else vram_gib, ram_gb=ram_gib, unified=unified, backend=backend, model=model)         # the MTP runtime is a config key, turned into --mtp <rt> --spec K --spec-min-p <the row's 0.25 for this fork's GSQ build> at the start; model carries this fork's GSQ-RCO-IQ3_XXS launch recipe (head-alias, kv-grow, adapt-async, prompt-cache-tail)
     cfg = {"exe": engine_exe(eng), "args": args, "cwd": str(ROOT), "tokenizer": str(tokdir), "model_name": qwen4_family.model_key(model), "arch": fam["arch"],
            "log": str(home() / f"strata-{tag.lower()}.log"), "lib_dirs": lib_dirs, "port": port, "drafting": "off",
            **qwen4_family.effort_keys(effort)}
     if backend != "cuda":
         cfg["backend"] = backend
-    run_env = qwen4_family.gguf_run_env(model)                         # a GSQ-RCO build's own env (STRATA_SPEC_COST=1); {} for the Unsloth builds
+    run_env = qwen4_family.gguf_run_env(model)                         # a GSQ-RCO build's own env; {} for the Unsloth builds
     if run_env:
         cfg["env"] = {**(cfg.get("env") or {}), **run_env}
+    kva_env = qwen4_family.gsq_kva_env(model)                          # this fork: the GSQ-RCO-IQ3_XXS build's KVA pair (docs/KVA.md), the gsq_long_prompts switch's entries - the switch reads On, turning it Off removes them
+    if kva_env:
+        cfg["env"] = {**(cfg.get("env") or {}), **kva_env}
     if own:                                                            # the person's own folder: remembered, so a later load or a setting change uses the same files again (the model view is in Strata's folder now)
         cfg["own_gguf_dir"] = str(folder)
         mapped_files = own_file_map(a)
@@ -12530,9 +12546,11 @@ def install_qwen4_gguf(a, family, fam, gpu, hip, amd, cuda_tk, port, adopted, *,
     return start(cfg_path, port)
 
 
-def qwen4_effort(a) -> str:
-    """The thinking effort of the start: `--effort off|low|high|xhigh`, else `--thinking on|off` as its alias (on = high), else the family default (off)."""
-    return qwen4_family.effort_of(getattr(a, "effort", None)) or qwen4_family.effort_of(getattr(a, "thinking", None)) or qwen4_family.DEFAULT_EFFORT
+def qwen4_effort(a, model=None) -> str:
+    """The thinking effort of the start: `--effort off|low|high|xhigh`, else `--thinking on|off` as its alias (on = high), else the
+    build's own default (this fork: "low" for GSQ-RCO-IQ3_XXS, qwen4_family.gsq_effort_default; the family's DEFAULT_EFFORT for
+    every other build)."""
+    return qwen4_family.effort_of(getattr(a, "effort", None)) or qwen4_family.effort_of(getattr(a, "thinking", None)) or qwen4_family.gsq_effort_default(model)
 
 
 def qwen4_loop_wanted(a, build=None, backend=None) -> bool:
@@ -13171,7 +13189,7 @@ def install_qwen4(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted):
     vram_gib, ram_gib, unified = hy4_pc(gpu, ram)
     vision = qwen4_vision_wanted(a)
     mtp_mode = qwen4_mtp_mode(a)
-    effort = qwen4_effort(a)
+    effort = qwen4_effort(a, getattr(a, "model", None))
     ple_asked = qwen4_ple_choice(a)
     rec = qwen4_fit.recommend(vram_gib, ram_gib, unified=unified, backend=backend)
     offered = qwen4_family.offered_builds(backend, ram_gb=ram_gib)        # the builds this backend's engine package can run: the .strata tiers only where it holds strata-q4-lite (not on Intel Arc until a SYCL one ships)

@@ -46,6 +46,7 @@ int main() {
     unset("STRATA_SM80_PERF");
     unset("STRATA_SM70_PERF");
     unset("STRATA_SM60_PERF");
+    unset("STRATA_SM61_PERF");
     unset("STRATA_EMULATE_CC");
     unset("STRATA_Q4_OPT");
     const bool q4 = strata::core::q4_opt_enabled();
@@ -190,7 +191,7 @@ int main() {
     // the settled configuration (table + lookup default + gdn_split_window_fix) must not pair the split with a wider window.
     {
         CHECK(find(nv_default_env(7, 0, false), "STRATA_GDN_SPLIT") != nullptr);       // the case this is about: sm_70 sets it
-        unset("STRATA_SM70_PERF"); unset("STRATA_SM80_PERF"); unset("STRATA_SM86_PERF"); unset("STRATA_SM89_PERF"); unset("STRATA_SM90_PERF"); unset("STRATA_SM100_PERF"); unset("STRATA_SM120_PERF"); unset("STRATA_SM121_PERF"); unset("STRATA_SM60_PERF");
+        unset("STRATA_SM70_PERF"); unset("STRATA_SM80_PERF"); unset("STRATA_SM86_PERF"); unset("STRATA_SM89_PERF"); unset("STRATA_SM90_PERF"); unset("STRATA_SM100_PERF"); unset("STRATA_SM120_PERF"); unset("STRATA_SM121_PERF"); unset("STRATA_SM60_PERF"); unset("STRATA_SM61_PERF");
         const int ccs[][2] = {{6, 0}, {6, 1}, {7, 0}, {7, 5}, {8, 0}, {8, 6}, {8, 9}, {9, 0}, {10, 0}, {12, 0}, {12, 1}};
         const uint64_t vrams[] = {0, 8ull << 30, 12ull << 30, 16ull << 30, 24ull << 30, 32ull << 30};
         int cases = 0, splits = 0;
@@ -287,6 +288,31 @@ int main() {
         CHECK(!find(nv_default_env(8, 6, true, 12ull << 30), "STRATA_ADAPT_FETCH"));
         CHECK(!find(a16, "STRATA_VERIFY_DEVICE_HITS") && !find(a16, "STRATA_ADAPT_FETCH"));
         CHECK(find(a24, "STRATA_VERIFY_DEVICE_HITS") && *find(a24, "STRATA_VERIFY_DEVICE_HITS") == "1");
+    }
+    // the fork's sm_61 table (Tesla P40 / P4, GTX 10 series: the OLDER_GPUS.md opt-ins DENSE_F32 / IQ_STAGE_TABLES / PATTN_SM60 / DOWN_WS,
+    // plus the kernel-level MMQ_KQ / EXPDEC / QSA_ROWS, on by default for the consumer half of Pascal; the GP100 (sm_60) kernels above
+    // do not apply to a DP4A-capable GP104/106/108)
+    {
+        const auto t = nv_default_env(6, 1, false);
+        CHECK(t.size() == 7);
+        CHECK(find(t, "STRATA_DENSE_F32") && *find(t, "STRATA_DENSE_F32") == "1");
+        CHECK(find(t, "STRATA_IQ_STAGE_TABLES") && *find(t, "STRATA_IQ_STAGE_TABLES") == "1");
+        CHECK(find(t, "STRATA_PATTN_SM60") && *find(t, "STRATA_PATTN_SM60") == "1");
+        CHECK(find(t, "STRATA_DOWN_WS") && *find(t, "STRATA_DOWN_WS") == "1");
+        CHECK(find(t, "STRATA_MMQ_KQ") && *find(t, "STRATA_MMQ_KQ") == "1");
+        CHECK(find(t, "STRATA_EXPDEC") && *find(t, "STRATA_EXPDEC") == "1");
+        CHECK(find(t, "STRATA_QSA_ROWS") && *find(t, "STRATA_QSA_ROWS") == "1");
+        CHECK(nv_default_env(6, 1, true).empty());          // STRATA_DEFAULTS=026 leaves the table out
+        put("STRATA_SM61_PERF", "0");
+        CHECK(nv_default_env(6, 1, false).empty());         // its own off switch
+        put("STRATA_SM61_PERF", "1");
+        CHECK(nv_default_env(6, 1, false).size() == 7);
+        unset("STRATA_SM61_PERF");
+        // a switch the person set wins over the table in apply_nv_defaults (the entry is skipped there), so the table
+        // itself stays whole here: STRATA_MMQ_KQ=0 is the documented way back (nv_kq_default_line's own words).
+        put("STRATA_MMQ_KQ", "0");
+        CHECK(nv_default_env(6, 1, false).size() == 7);
+        unset("STRATA_MMQ_KQ");
     }
     // round 0212: STRATA_MMQ_KQ=1 is a default for compute capability 8.0+ (owner yes 11-03), with its own off switches
     unset("STRATA_NV_KQ_DEFAULT");

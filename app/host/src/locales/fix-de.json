@@ -73,6 +73,8 @@
  "fxec1": "Für diesen Computer gibt es eine neuere Engine. Ihre Modelle und Einstellungen bleiben unverändert.",
  "fxec2": "Beenden Sie zuerst Ihre laufenden Modelle.",
  "fx86": "Ältere Nachrichten zusammenfassen, damit die Unterhaltung wieder schneller ist und Platz hat",
- "fx87": "Schnellere Antworten auf GTX-10-Karten",
- "fx88": "Die auf einer GTX-10-Karte für dieses Modell am schnellsten gemessenen Einstellungen: Rotation beim Expertenaustausch, der KQ256-CPU-Expertenpool, die Pascal-Kerneltabellen, KV-Vorabladen, der Nachrichtengrenzen-Cache und asynchrone Prüfpunkte. Ausschalten für die Standardwerte der Engine."
+ "fx72": "Schnellere Antworten auf GSQ-RCO IQ3_XXS",
+ "fx75": "Schnellere lange Prompts auf GSQ-RCO IQ3_XXS",
+ "fx77": "Lässt die sieben gemessenen schnellen Wege dieser Datei laufen: die Expertenaustausche zwischen Grafikkarte und Speicher, die Prüfpunkte nach einer Bearbeitung und die Übertragungen des Prompts. Die Antworten bleiben gleich. Standardmäßig aus: Das Setup dieses Forks schreibt sie für diese Datei, und Aus entfernt sie wieder.",
+ "fx78": "Liest die sehr langen Prompts dieser Datei schneller, indem die späten Schichten des Modells angenähert werden. Antworten zu langen Dokumenten können Details übersehen oder vermischen. Standardmäßig aus: Das Setup dieses Forks schreibt es für diese Datei, und Aus entfernt es wieder."
 }

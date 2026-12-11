@@ -88,16 +88,27 @@ SWITCHES: tuple[Switch, ...] = (
     Switch("qwen_defaults_026", "Qwen: 0.2.6 behaviour",
            "Starts every Qwen speed setting new in 0.2.7 the way 0.2.6 did, for troubleshooting. Use it if something that worked before no longer does.",
            (("STRATA_DEFAULTS", "026"),), "qwen-any", default="off", terminal_only=True),
-    # This fork (owner): the measured set for Qwen4-35B-A3B (the GSQ-RCO / IQ3_XXS packs) on a GTX 10-series (Pascal, sm_61) card.  On by
-    # default: every engine start of the family on such a card gets the set through serve/qwen4_kind.with_pascal_speed_env() when nothing
-    # names it (the person's own value, 0 included, and the run config's env stay).  The entries below are what the switch writes when it is
-    # turned OFF, so Off is a real state in the file and not a hidden default: a name with 0 in the config's env keeps the whole set off.
-    Switch("faster_pascal_answers", "Faster answers on GTX 10-series cards",
-           "The settings measured fastest for this model on a GTX 10-series card: expert-swap rotation, the KQ256 CPU expert pool, the Pascal "
-           "kernel tables, KV prefetch, the message-boundary cache and async checkpoints. Turn off to run the plain engine defaults.",
-           tuple(("STRATA_" + name, "0") for name in (
-               "EXCHANGE_ROTATE", "KQ256", "MMQ_KQ", "IQ_STAGE_TABLES", "PATTN_SM60", "DOWN_WS", "KV_PREFETCH",
-               "CACHE_MESSAGE_BOUNDARY", "QSA_ROWS", "CKPT_ASYNC", "RAM_ADAPT", "FILE_RELEASE")), "qwen4-pascal", default="on"),
+    # this fork (tyam686): the GSQ-RCO-IQ3_XXS build's two measured stacks as app / Terminal switches, so the auto-applied
+    # state is visible and changeable where the person looks.  The engine defaults every one of them off; this fork's
+    # setup writes the entries into the build's run config (qwen4_family.py's run_env row), and the switches then read On.
+    # Turning one Off removes its entries (a later setup run writes them again, as the gfx1103 switches are); a value the
+    # person edited by hand is kept (setup.carry_over's RUN_ENV_KEYS rule).  CUDA builds: the engine paths these steer are
+    # the NVIDIA ones.
+    Switch("gsq_hybrid_speed", "Faster answers on GSQ-RCO IQ3_XXS",
+           "Runs this file's seven measured fast paths: the expert swaps between card and memory, the checkpoints after an edit, and the prompt's transfers. The answers stay the same. Off by default: this fork's setup writes them for this file; Off removes them again.",
+           (("STRATA_EXCHANGE_ROTATE", "1"), ("STRATA_KQ256", "1"), ("STRATA_CACHE_MESSAGE_BOUNDARY", "1"), ("STRATA_KV_PREFETCH", "1"),
+            ("STRATA_TINY_CACHE", "1"), ("STRATA_CKPT_ASYNC", "1"), ("STRATA_FILE_RELEASE", "1")),
+           "qwen-gsq", default="off"),
+    # the same build's answer-changing prefill approximation, on its own switch: docs/KVA.md measured it on a Pascal
+    # P100 at IQ3_XXS (+12% prompt at 14K, +20% at 30K; slow-GPU decode within noise) with the documented small quality
+    # tradeoff (KL ~0.018-0.020 nats, top-1 unchanged), so it follows the engine's own rule for answer-changing opt-ins:
+    # off by default in the switch table, this fork's setup writes the pair for the build (docs/STRATA_KVA_ANY_MODEL: the
+    # pack's shape is not on the engine's built-in KVA model list, so the pair needs both entries), and turning the
+    # switch off removes them again.
+    Switch("gsq_long_prompts", "Faster long prompts on GSQ-RCO IQ3_XXS",
+           "Reads this file's very long prompts faster by approximating the late layers of the model. Answers about long documents can miss or mix up details. Off by default: this fork's setup writes it for this file, and Off removes it again.",
+           (("STRATA_KVA", "1"), ("STRATA_KVA_ANY_MODEL", "1")),
+           "qwen-gsq", default="off"),
 )
 
 BY_ID = {s.id: s for s in SWITCHES}
@@ -105,7 +116,6 @@ BY_ID = {s.id: s for s in SWITCHES}
 _GFX12 = re.compile(r"^gfx120[01]$", re.IGNORECASE)
 _R9700 = re.compile(r"\bR97\d{2}\b", re.IGNORECASE)
 _RADEON_9000 = re.compile(r"\b(?:RX\s*9\d{3}|AI\s*PRO\s*R97\d{2}|R97\d{2})\b", re.IGNORECASE)
-_PASCAL_GPU = re.compile(r"\b(?:GTX\s*10\d{2}|GT\s*1030|Quadro\s*P\d{3}|Tesla\s*P\d{2})\b", re.IGNORECASE)
 
 
 def _small_nvidia(gpus: Iterable[Mapping[str, Any]] | None) -> bool:
@@ -132,17 +142,6 @@ def _radeon_9000(gpus: Iterable[Mapping[str, Any]] | None) -> bool:
     return False
 
 
-def _pascal_gpu(gpus: Iterable[Mapping[str, Any]] | None) -> bool:
-    """A GTX 10-series (Pascal) card: its sm_60-62 arch where the list carries one, else the GTX 10xx / Quadro P / Tesla P name."""
-    for g in gpus or []:
-        arch = str(g.get("arch") or "").lower().removeprefix("sm_")
-        if arch in ("60", "61", "62"):
-            return True
-        if _PASCAL_GPU.search(str(g.get("name") or "")):
-            return True
-    return False
-
-
 def applies(switch: Switch | str, cfg: Mapping[str, Any] | None, gpus: Iterable[Mapping[str, Any]] | None, backend: str | None = None) -> bool:
     """Does the switch make sense for this model on this PC? ``backend`` is the engine's (cuda, hip, sycl, metal, cpu); the run config's own wins.
     "Faster long prompts" is for Qwen3.8-Flash-Next models only (a config without an "arch")."""
@@ -150,13 +149,6 @@ def applies(switch: Switch | str, cfg: Mapping[str, Any] | None, gpus: Iterable[
     from strata_control import retired
     if retired.config_reason(cfg):                   # a DeepSeek config (strata_control/retired.py): this Strata does not run it
         return False
-    if sw.only == "qwen4-pascal":
-        # the Qwen4-35B-A3B family's own engine path: arch qwen4exp_q4_lite (the .strata builds) or the strata-q4-lite engine component the
-        # GGUF build references (serve/qwen4_kind.is_qwen4 reads the same; the app's context carries the arch only, so the app's row needs it).
-        cfg = cfg or {}
-        exe = str(cfg.get("exe") or "")
-        family = cfg.get("arch") == "qwen4exp_q4_lite" or exe == "component:strata-q4-lite" or exe.startswith("component:strata-q4-lite/")
-        return family and ((cfg.get("backend") or backend) == "cuda") and _pascal_gpu(gpus)
     if sw.only == "qwen-any":
         return True
     backend = (cfg or {}).get("backend") or backend
@@ -176,6 +168,12 @@ def applies(switch: Switch | str, cfg: Mapping[str, Any] | None, gpus: Iterable[
         # the Inkling engine has a fast kernel set on the HIP backend for the AI PRO R9700 only (gfx1201, 32 GB); any other card prints one line and changes nothing
         return (str((cfg or {}).get("arch") or "").lower() == "inkling2_loop" and backend == "hip"
                 and any(_R9700.search(str(g.get("name") or "")) for g in (gpus or [])))
+    if sw.only == "qwen-gsq":
+        # this fork: the GSQ-RCO-IQ3_XXS build's own switches (gsq_hybrid_speed's seven bit-exact entries and
+        # gsq_long_prompts' KVA pair, qwen4_family.py's run_env row and gsq_kva_env).  The app passes the
+        # model's name in its context (app/host/server/native-control.mjs); the Terminal has the run config itself.  CUDA
+        # builds only: the engine paths the entries steer are the NVIDIA ones.
+        return "gsq-rco-iq3_xxs" in str((cfg or {}).get("model_name") or "").lower() and backend == "cuda"
     if sw.only == "tail-skip":
         # the engine reads STRATA_ROUTE_TAIL_SKIP on CUDA builds and on HIP gfx1200/gfx1201 only
         return backend == "cuda" or (backend == "hip" and _radeon_9000(gpus))
@@ -244,9 +242,12 @@ def env_names() -> dict[str, Switch]:
     return {name: sw for sw in SWITCHES for name, _ in sw.env}
 
 
-def env_words(name: str) -> str:
-    """The plain sentence of one environment row of the Terminal's Advanced table."""
-    sw = env_names()[name]
+def env_words(name: str, switch: "Switch | None" = None) -> str:
+    """The plain sentence of one environment row of the Terminal's Advanced table.  `switch` (the one whose env the row
+    belongs to, from switch_params) wins over the global name lookup when it owns the name, so two switches that share an
+    entry (this fork's gsq_long_prompts and the generic faster_long_prompts both write STRATA_KVA) each show their own row
+    for the models they apply to, instead of the last one in the table owning the name everywhere."""
+    sw = switch if (switch is not None and name in dict(switch.env)) else env_names()[name]
     value = dict(sw.env)[name]
     together = f"; all {len(sw.env)} speed-up rows go together" if len(sw.env) > 1 else ""
     if sw.choices:

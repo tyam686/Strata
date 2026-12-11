@@ -63,14 +63,9 @@ const smallNvidia=gpus=>(gpus??[]).some(g=>{
 });
 /** A Radeon RX 9000 / AI PRO R9700 (gfx1200 / gfx1201, or the name where the arch is not known). */
 const radeon9000=gpus=>(gpus??[]).some(g=>(!g.vendor||g.vendor==='amd')&&(GFX12.test(String(g.arch??''))||(!g.arch&&RADEON_9000.test(String(g.name??'')))));
-/** A GTX 10-series (Pascal) card: its sm_60-62 arch where the list carries one, else the GTX 10xx / Quadro P / Tesla P name. */
-const pascalGpu=gpus=>(gpus??[]).some(g=>{
- const a=String(g.arch??'').toLowerCase().replace(/^sm_/,'');
- return a==='60'||a==='61'||a==='62'||/\b(?:GTX\s*10\d{2}|GT\s*1030|Quadro\s*P\d{3}|Tesla\s*P\d{2})\b/i.test(String(g.name??''));
-});
-export function speedSwitchApplies(id,{deepseek=false,backend=null,gpus=[],arch=null,vision=false}={}){
+export function speedSwitchApplies(id,{deepseek=false,backend=null,gpus=[],arch=null,vision=false,model=null}={}){
  if(deepseek)return false;                                              // a DeepSeek settings file (no longer run): no switch
- if(id==='faster_pascal_answers')return arch==='qwen4exp_q4_lite'&&backend==='cuda'&&pascalGpu(gpus);   // the Qwen4-35B-A3B family's own path (arch qwen4exp_q4_lite) on a GTX 10-series (Pascal) CUDA card
+ if(id==='gsq_hybrid_speed'||id==='gsq_long_prompts')return backend==='cuda'&&/gsq-rco-iq3_xxs/i.test(String(model??''));   // this fork: the GSQ-RCO-IQ3_XXS build's own switches (its run_env row and its KVA pair); the host passes the model's name
  if(arch==='hy4flash'||arch==='hy4-flash'||arch==='inkling2_loop'||arch==='ling32'||arch==='qwen4exp_q4_lite')return false;            // Hy4-Flash & Inkling-2-Mini read none of these Qwen environment switches
  if(id==='faster_long_prompts')return !arch&&(backend==='cuda'||backend==='hip');
  if(id==='faster_12gb_nvidia')return !arch&&backend==='cuda'&&smallNvidia(gpus);   // the engine's routing needs the Flash-Next shape (512 experts, top-10) and a CUDA build

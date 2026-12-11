@@ -300,6 +300,31 @@ std::vector<std::pair<std::string, std::string>> nv_default_env(int major, int m
             {"STRATA_FUSE_DECODE", "1"},         // -1.3
             {"STRATA_GR_UP75", "1"},             // -1.2
         };
+    } else if (mj == 6 && mn == 1) {
+        // Tesla P40 / P4, GTX 10 series (compute capability 6.1, GP104/GP106/GP108: DP4A at full rate, FP16 at 1/64 - the
+        // consumer half of Pascal, the GP100 kernels above do not apply).  The fork's sm_61 table: the OLDER_GPUS.md opt-ins
+        // and the kernel paths with a measured or physics-forced win on this class, on by default here.  STRATA_DENSE_F32
+        // (the P40's large dense GEMMs as cublasSgemm on FP32 copies: 7.6 against 4.3 TFLOPS for most chunk sizes),
+        // STRATA_IQ_STAGE_TABLES (IQ3_XXS / IQ3_S codebooks staged in shared memory, bitwise the same output),
+        // STRATA_PATTN_SM60 (the prompt-reading attention kernel for int8 K/V, compute capability 6.x) and
+        // STRATA_DOWN_WS (the expert down-projection rows' kernel, compute capability 6.x) are the four sm_60-class
+        // opt-ins of docs/OLDER_GPUS.md.  STRATA_MMQ_KQ (the K-quant rows of a mixed-precision pack read by llama.cpp's
+        // DP4A MMQ matmuls instead of the FP16 route, which runs at this class's 1/64 FP16 rate; the same default the
+        // sm_80 table gives that class, with the same STRATA_MMQ_KQ=0 way back) and STRATA_EXPDEC (the expert group
+        // entries staged in shared memory with multiple rows per lane: docs/EXPERTDEC.md, 0.79-0.84x the IQ3_XXS kernel
+        // time, bit-identical output) and STRATA_QSA_ROWS (the register-resident query slices of the QSA block-scores
+        // kernel: docs/QSAROWS.md, +3.2% decode at 131K, bit-exact) are the three kernel-level entries.  STRATA_SM61_PERF=0
+        // and STRATA_DEFAULTS=026 leave the table out; a switch the person set is kept (docs/OLDER_GPUS.md's own rows for each).
+        if (off("STRATA_SM61_PERF") || defaults026) return t;
+        t = {
+            {"STRATA_DENSE_F32", "1"},
+            {"STRATA_IQ_STAGE_TABLES", "1"},
+            {"STRATA_PATTN_SM60", "1"},
+            {"STRATA_DOWN_WS", "1"},
+            {"STRATA_MMQ_KQ", "1"},
+            {"STRATA_EXPDEC", "1"},
+            {"STRATA_QSA_ROWS", "1"},
+        };
     } else if (mj == 12 && mn == 1) {
         // GB10 (NVIDIA DGX Spark, 48 SMs, unified memory): only what was measured on that part goes in.  New in 0.2.7.1, so
         // STRATA_DEFAULTS=026 (the master switch of everything since 0.2.6) leaves the table out, like STRATA_SM121_PERF=0.
@@ -377,18 +402,19 @@ std::vector<std::string> apply_nv_defaults(int major, int minor, uint64_t main_v
         const bool sm90 = mj == 9 && mn == 0;
         const bool sm100 = mj == 10 && (mn == 0 || mn == 3);
         const bool sm121 = mj == 12 && mn == 1;
+        const bool sm61 = mj == 6 && mn == 1;
         // sm_86 / sm_89 / sm_70 / sm_60: bit-exact switches.  sm_121 / sm_100: the fused prompt path and the FP4-activation NVFP4 prompt round differently from the
         // paths they replace (24 of 24 greedy answers were identical on the Spark; no KL run), so the line does not say "exact".
         const bool sm120 = mj == 12 && mn == 0;
         const bool sm70 = mj == 7 && (mn == 0 || mn == 2);
         const char* arch_label = sm80 ? "sm_80 (Ampere)" : sm86 ? "sm_86 (Ampere)" : sm89 ? "sm_89 (Ada)" : sm90 ? "sm_90 (Hopper)"
-                               : sm100 ? "sm_100 (Blackwell)" : sm121 ? "sm_121 (GB10)" : sm120 ? "sm_120 (Blackwell)" : sm70 ? "sm_70 (Volta)" : "sm_60 (Pascal)";
+                               : sm100 ? "sm_100 (Blackwell)" : sm121 ? "sm_121 (GB10)" : sm120 ? "sm_120 (Blackwell)" : sm70 ? "sm_70 (Volta)" : sm61 ? "sm_61 (Pascal consumer)" : "sm_60 (Pascal)";
         const char* perf_env   = sm80 ? "STRATA_SM80_PERF" : sm86 ? "STRATA_SM86_PERF" : sm89 ? "STRATA_SM89_PERF" : sm90 ? "STRATA_SM90_PERF"
-                               : sm100 ? "STRATA_SM100_PERF" : sm121 ? "STRATA_SM121_PERF" : sm120 ? "STRATA_SM120_PERF" : sm70 ? "STRATA_SM70_PERF" : "STRATA_SM60_PERF";
-        const bool has_026     = sm80 || sm89 || sm90 || sm100 || sm121 || sm120 || sm70;
+                               : sm100 ? "STRATA_SM100_PERF" : sm121 ? "STRATA_SM121_PERF" : sm120 ? "STRATA_SM120_PERF" : sm70 ? "STRATA_SM70_PERF" : sm61 ? "STRATA_SM61_PERF" : "STRATA_SM60_PERF";
+        const bool has_026     = sm80 || sm89 || sm90 || sm100 || sm121 || sm120 || sm70 || sm61;
         // ADAPT_FETCH (a card of 16 GiB or less) is not bit-exact either: the line then says so and names its own way back
         std::fprintf(stderr, "strata: %s: %zu %sspeed switches on by default (%s=0 turns them off%s; a switch you set is kept%s): ",
-                     arch_label, set.size(), sm100 || sm121 || fetch_set ? "" : "exact ",
+                     arch_label, set.size(), sm100 || sm121 || sm61 || fetch_set ? "" : "exact ",
                      perf_env, has_026 ? ", as does STRATA_DEFAULTS=026" : "",
                      fetch_set ? "; ADAPT_FETCH is on because this card has 16 GiB of memory or less, it does not give bit-for-bit the same text, STRATA_ADAPT_FETCH=0 turns it off" : "");
         for (size_t i = 0; i < set.size(); ++i) std::fprintf(stderr, "%s%s", i ? " " : "", set[i].c_str() + 7);

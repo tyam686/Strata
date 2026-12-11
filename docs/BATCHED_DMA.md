@@ -1,14 +1,17 @@
 # Batched DMA submission (experimental)
 
 With `--pcie-mode dma`, `STRATA_DMA_BATCH=1` submits a verifier group's independent
-expert uploads through `cudaMemcpyBatchAsync` on CUDA 13.0 or later. The default
+expert uploads through `cudaMemcpyBatchAsync` on CUDA 12.8 or later (this fork:
+the gate is CUDART_VERSION >= 12080 - the call itself arrived in CUDA 12.8, so a
+Pascal card on the last sm_61-capable toolkit can run the batched submission;
+upstream first measured the path on CUDA 13). The default
 is `0`, retaining the existing per-expert copies. The normal kernel-copy mode
 is unchanged. This is an experiment to reduce host submission overhead, not a
 demonstrated increase in model tokens per second.
 
 `STRATA_DMA_BATCH=2` also sets CUDA 13.4's
 `cudaMemcpyFlagPreferOverlapWithCompute`. It is a scheduling hint, not a
-guarantee of overlap. On CUDA 13.0–13.3 this mode behaves like `1`. Older CUDA
+guarantee of overlap. On CUDA 12.8-13.3 this mode behaves like `1`. Older CUDA
 builds and HIP retain individual copies. A single upload or a group larger than
 128 also uses individual copies.
 

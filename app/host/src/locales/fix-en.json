@@ -73,6 +73,8 @@
  "fxec1": "A newer engine is available for this computer. Your models and settings stay as they are.",
  "fxec2": "Unload your running models first.",
  "fx86": "Summarize the older messages so the chat is faster and has room again",
- "fx87": "Faster answers on GTX 10-series cards",
- "fx88": "The settings measured fastest for this model on a GTX 10-series card: expert-swap rotation, the KQ256 CPU expert pool, the Pascal kernel tables, KV prefetch, the message-boundary cache and async checkpoints. Turn off to run the plain engine defaults."
+ "fx72": "Faster answers on GSQ-RCO IQ3_XXS",
+ "fx75": "Faster long prompts on GSQ-RCO IQ3_XXS",
+ "fx77": "Runs this file's seven measured fast paths: the expert swaps between card and memory, the checkpoints after an edit, and the prompt's transfers. The answers stay the same. Off by default: this fork's setup writes them for this file; Off removes them again.",
+ "fx78": "Reads this file's very long prompts faster by approximating the late layers of the model. Answers about long documents can miss or mix up details. Off by default: this fork's setup writes it for this file, and Off removes it again."
 }

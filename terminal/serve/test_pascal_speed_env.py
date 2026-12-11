@@ -3,7 +3,8 @@
 The rules: another family's config, another backend or a card that is not Pascal changes nothing; the whole set lands for the
 family on a Pascal card; one hand-set name (the person's own value, 0 included, or the run config's env) stops the whole set,
 so a hand-set value never meets a default; and the set matches the Expert-settings switch of the app and the Terminal's Advanced
-table (strata_control/speed_switches.py faster_pascal_answers, whose Off writes these names with 0), so the switch's On and the
+table (strata_control/speed_switches.py gsq_hybrid_speed, this build's own switch whose On writes its entries with 1 and whose Off
+removes them, and whose names the engine-start set shares), so the switch's On and the
 engine-start default cannot drift apart.
 
     python -m pytest serve/test_pascal_speed_env.py
@@ -46,22 +47,26 @@ class PascalSpeedEnv(unittest.TestCase):
         self.assertEqual(qwen4_kind.with_pascal_speed_env(dict(QWEN4), {}, pascal=False, announce=False), {})
 
     def test_the_set_matches_the_speed_switch(self):
-        sw = speed_switches.BY_ID["faster_pascal_answers"]
-        self.assertEqual(sw.default, "on")
-        self.assertEqual({name for name, _ in sw.env}, set(qwen4_kind.PASCAL_SPEED_ENV))
-        self.assertTrue(all(value == "0" for _, value in sw.env))     # the entries the switch writes when it is turned off
+        sw = speed_switches.BY_ID["gsq_hybrid_speed"]
+        self.assertEqual(sw.default, "off")                             # the fork's setup writes the entries for this build; the switch's own default is Off
+        for name, value in sw.env:
+            self.assertEqual(value, "1")
+            if name in qwen4_kind.PASCAL_SPEED_ENV:                     # a name the engine-start set shares cannot drift from it
+                self.assertEqual(qwen4_kind.PASCAL_SPEED_ENV[name], value)
+        self.assertIn("STRATA_TINY_CACHE", {name for name, _ in sw.env})  # the build's switch also carries the run_env-only entry
 
-    def test_the_switch_applies_to_the_family_on_a_pascal_cuda_card_only(self):
-        self.assertTrue(speed_switches.applies("faster_pascal_answers", QWEN4, PASCAL_GPUS, "cuda"))
-        self.assertFalse(speed_switches.applies("faster_pascal_answers", {"arch": "qwen4exp_q4_lite", "backend": "hip"}, PASCAL_GPUS, "hip"))
-        self.assertFalse(speed_switches.applies("faster_pascal_answers", QWEN4, NEWER_GPUS, "cuda"))
-        self.assertFalse(speed_switches.applies("faster_pascal_answers", OTHER, PASCAL_GPUS, "cuda"))
+    def test_the_switch_applies_to_this_build_only(self):
+        gsq = {"model_name": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002", "arch": "qwen4exp_q4_lite", "backend": "cuda"}
+        self.assertTrue(speed_switches.applies("gsq_hybrid_speed", gsq, PASCAL_GPUS, "cuda"))
+        self.assertTrue(speed_switches.applies("gsq_hybrid_speed", gsq, NEWER_GPUS, "cuda"))   # the scope is the build, not the card
+        self.assertFalse(speed_switches.applies("gsq_hybrid_speed", {"model_name": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002", "arch": "qwen4exp_q4_lite", "backend": "hip"}, PASCAL_GPUS, "hip"))
+        self.assertFalse(speed_switches.applies("gsq_hybrid_speed", {"model_name": "Qwen4-35B-A3B-IQ3_XXS", "arch": "qwen4exp_q4_lite", "backend": "cuda"}, PASCAL_GPUS, "cuda"))
 
-    def test_the_switch_off_state_is_a_real_off(self):
-        env = speed_switches.set_switch({}, "faster_pascal_answers", False)
-        self.assertEqual({name: value for name, value in env.items()}, {name: "0" for name in qwen4_kind.PASCAL_SPEED_ENV})
-        left = qwen4_kind.with_pascal_speed_env(dict(QWEN4), dict(env), pascal=True, announce=False)   # the 0s reach the engine
-        self.assertEqual(left, env)
+    def test_the_switch_on_state_meets_the_engine_start_set(self):
+        env = speed_switches.set_switch({}, "gsq_hybrid_speed", True)
+        self.assertEqual(env, {name: "1" for name, _ in speed_switches.BY_ID["gsq_hybrid_speed"].env})
+        left = qwen4_kind.with_pascal_speed_env(dict(QWEN4), dict(env), pascal=True, announce=False)
+        self.assertEqual(left, env)     # the build's entries satisfy the engine-start guard: the card set adds nothing on top, so the two cannot drift apart
 
 
 if __name__ == "__main__":

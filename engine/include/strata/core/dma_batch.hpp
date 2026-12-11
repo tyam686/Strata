@@ -2,17 +2,22 @@
 // dma_batch.hpp - independent host-to-device blob copies as one submission: copy_blobs.
 //
 // The batched path is midhatn's (PR #807, MIT-compatible contribution): cudaMemcpyBatchAsync for independent
-// pinned expert uploads on CUDA 13+, with the Windows alias lookup it found necessary.  eddoursul's fork (F12) uses
+// pinned expert uploads, with the Windows alias lookup it found necessary.  eddoursul's fork (F12) uses
 // the same call for the adaptive tier's and the prefetch's copies: under WDDM a copy submitted alone raises an
 // interrupt when it lands, on the processor its GPU's interrupts go to; a batch raises one.
 //
 // Modes (STRATA_DMA_BATCH, read once; `dma_batch_mode()`):
 //   0  one cudaMemcpyAsync per blob: exactly the loop the engine always ran
-//   1  cudaMemcpyBatchAsync (CUDA 13+, groups of 2..128), the copies in any order, the batch in the stream's
+//   1  cudaMemcpyBatchAsync (CUDA 12.8+, groups of 2..128), the copies in any order, the batch in the stream's
 //   2  as 1, plus CUDA 13.4's cudaMemcpyFlagPreferOverlapWithCompute (a hint)
-// Every other build (HIP, CUDA before 13) and every single copy or group over 128 takes the loop.  A batch the
+// Every other build (HIP, CUDA before 12.8) and every single copy or group over 128 takes the loop.  A batch the
 // runtime refuses is redone as the loop (with one warning), never dropped: readiness is signalled only for
 // uploads that were submitted.
+//
+// This fork: the gate is CUDART_VERSION >= 12080, not 13000 - cudaMemcpyBatchAsync itself arrived in CUDA 12.8
+// (docs/BATCHED_DMA.md names CUDA 13 only because that is where the path was first measured), so a Pascal card on
+// the CUDA 12.8 engine (the last toolkit with sm_61 support) can run the batched submission too.  Mode 2 keeps its
+// own 13.4 gate: the overlap hint flag did not exist before CUDA 13.4.
 #include <cuda_runtime.h>
 
 #include <array>
@@ -65,7 +70,7 @@ inline cudaError_t host_alias(const void* p, const void** out) {
 inline cudaError_t copy_blobs(void* const* dst, const void* const* src, const size_t* bytes, size_t n,
                               cudaStream_t stream, int batch_mode) {
     if (n == 0) return cudaSuccess;
-#if !defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906) && defined(CUDART_VERSION) && CUDART_VERSION >= 13000
+#if !defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906) && defined(CUDART_VERSION) && CUDART_VERSION >= 12080
     constexpr size_t cap = 128;
     if (batch_mode != 0 && n > 1 && n <= cap) {
         std::array<const void*, cap> srcs{};

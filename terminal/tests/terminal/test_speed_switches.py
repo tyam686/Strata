@@ -27,12 +27,12 @@ ENV = {      # what each switch writes outside its default
     "inkling_turbo": {"STRATA_INK_TAIL_SKIP": "turbo"},        # Inkling opt-in tail skip, Terminal only (test_turbo_flags.py)
     "inkling_fast_kernels": {"STRATA_INK_FAST_KERNELS": "1"},   # Inkling opt-in fast kernel set of the R9700, Terminal only (test_fast_kernels_flag.py)
     "qwen_defaults_026": {"STRATA_DEFAULTS": "026"},         # the Terminal's troubleshooting switch: not in the app
-    "faster_pascal_answers": {name: "0" for name in (           # this fork's GTX 10-series set for Qwen4-35B-A3B, on by default: what its Off writes
-        "STRATA_EXCHANGE_ROTATE", "STRATA_KQ256", "STRATA_MMQ_KQ", "STRATA_IQ_STAGE_TABLES", "STRATA_PATTN_SM60", "STRATA_DOWN_WS",
-        "STRATA_KV_PREFETCH", "STRATA_CACHE_MESSAGE_BOUNDARY", "STRATA_QSA_ROWS", "STRATA_CKPT_ASYNC", "STRATA_RAM_ADAPT", "STRATA_FILE_RELEASE")},
+    "gsq_hybrid_speed": {"STRATA_EXCHANGE_ROTATE": "1", "STRATA_KQ256": "1", "STRATA_CACHE_MESSAGE_BOUNDARY": "1", "STRATA_KV_PREFETCH": "1",
+                          "STRATA_TINY_CACHE": "1", "STRATA_CKPT_ASYNC": "1", "STRATA_FILE_RELEASE": "1"},   # this fork: the GSQ-RCO-IQ3_XXS build's own bit-exact stack (its run_env row)
+    "gsq_long_prompts": {"STRATA_KVA": "1", "STRATA_KVA_ANY_MODEL": "1"},   # this fork: the same build's KVA pair, its own switch
 }
 DEFAULT = {"faster_long_prompts": "off", "faster_12gb_nvidia": "off", "faster_radeon_9000": "on", "route_tail_skip": "off", "inkling_turbo": "off", "inkling_fast_kernels": "off", "qwen_defaults_026": "off",
-          "faster_pascal_answers": "on"}
+           "gsq_hybrid_speed": "off", "gsq_long_prompts": "off"}
 RTX3060 = {"name": "NVIDIA GeForce RTX 3060", "vendor": "nvidia", "arch": "86", "vram_gb": 12.0}
 RTX4070S = {"name": "NVIDIA GeForce RTX 4070 SUPER", "vendor": "nvidia", "arch": "89", "vram_gb": 12.0}
 RTX4060TI16 = {"name": "NVIDIA GeForce RTX 4060 Ti 16GB", "vendor": "nvidia", "arch": "89", "vram_gb": 16.0}
@@ -157,6 +157,25 @@ class Contract(unittest.TestCase):
         self.assertFalse(W.is_on({"STRATA_KVA": "0"}, "faster_long_prompts"), "stored by the old off switch: harmless, and Off is what it is now")
         self.assertFalse(W.is_on({"STRATA_KVA": "yes"}, "faster_long_prompts"), "only 1 turns it on")
         self.assertEqual(W.set_switch({"PATH": "/bin", "STRATA_KVA": "0"}, "faster_long_prompts", False), {"PATH": "/bin"}, "choosing Off cleans it up")
+
+    def test_the_forks_gsq_switches_apply_to_that_build_on_cuda_only(self):
+        """This fork: the GSQ-RCO-IQ3_XXS build's two switches (qwen4_family.py's run_env row and gsq_kva_env) show for that
+        build's config on a CUDA build, and for nothing else - the generic faster_long_prompts row never shows beside them
+        (the build's config has arch qwen4exp_q4_lite)."""
+        GSQ = {"model_name": "qwen4-35b-a3b-gsq-rco-iq3_xxs", "arch": "qwen4exp_q4_lite", "backend": "cuda", "args": ["--native", "m.gguf"], "env": {"PATH": "/bin"}}
+        self.assertEqual(ids(GSQ, [RTX]), ["gsq_hybrid_speed", "gsq_long_prompts"])
+        self.assertEqual(ids({**GSQ, "backend": "hip"}, [RX7900]), [], "the engine paths are the NVIDIA ones")
+        self.assertEqual(ids({**GSQ, "backend": "sycl"}, [RTX3060]), [])
+        self.assertEqual(ids(QWEN36, [RTX]), [], "Qwen3.6-35B-A3B gets neither")
+        self.assertEqual(ids(QWEN, [RTX]), ["faster_long_prompts"], "the generic rows never show beside the build's own")
+        self.assertEqual(ids({**GSQ, "model_name": "qwen4-35b-a3b-gsq-rco-iq3_s"}, [RTX]), [], "another GSQ quant: not this build")
+        self.assertEqual(ids({"model_name": "qwen4-35b-a3b-gsq-rco-iq3_xxs"}, [RTX], "cuda"), ["faster_long_prompts", "gsq_hybrid_speed", "gsq_long_prompts"],
+                         "a bare config with no arch gets the generic row too; an installed GSQ config carries arch qwen4exp_q4_lite, so its own two only")
+        # what this fork's setup writes for the build reads as On: the whole stack together, exactly the run_env row and the KVA pair
+        for sid, entries in (("gsq_hybrid_speed", ENV["gsq_hybrid_speed"]), ("gsq_long_prompts", ENV["gsq_long_prompts"])):
+            self.assertTrue(W.is_on(entries, sid), sid)
+            self.assertEqual(W.set_switch(dict(entries), sid, False), {}, "Off removes every entry of the switch")
+            self.assertFalse(W.is_on({"STRATA_KVA": "1"}, "gsq_long_prompts"), "a KVA entry without its ANY_MODEL pair is not the switch's state")
 
 
 class Terminal(unittest.TestCase):

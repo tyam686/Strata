@@ -992,7 +992,7 @@ GGUF_QUANTS = {
     #   mtp_in_file               the draft layer is blk.40 of shard 1 (tools/qwen4_mtp_rt.py --experts native), no download; mtp_bytes is its runtime on the card (576 MiB)
     #   mtp_patch                 2026-12-07: ISTA-DASLab put Qwen's new draft layer into the files (revision 57c1c9fe; shard1 above is the NEW file).  The draft layer, blk.40, is the last stretch of shard 1, from "offset" to the end of the file, and nothing else changed:
     #                             a file downloaded before (SHA-256 "old_sha256") is brought to the new one by fetching only that stretch (tools/gsq_mtp_patch.py, setup.qwen4_gguf_upgrade_shard1), the whole file checked by its new SHA-256
-    #   run_env                   run config "env" entries setup writes for this build only (gguf_run_env): STRATA_SPEC_COST=1 on the IQ2_S and IQ3_S rows (positive on both; mixed on IQ3_XXS: R9700 code -0.8%, 1K prompt -1.6%, 16K prompt -0.9%, so that row has none) (the cost-aware MTP window; serve/server.py applies the config's env over the process environment)
+    #   run_env                   run config "env" entries setup writes for this build only (gguf_run_env): STRATA_SPEC_COST=1 on the IQ2_S and IQ3_S rows (positive on both; mixed on IQ3_XXS: R9700 code -0.8%, 1K prompt -1.6%, 16K prompt -0.9%, so that row takes none of it) and this fork's four bit-exact hybrid-offload switches on the IQ3_XXS row (its own comment there; serve/server.py applies the config's env over the process environment)
     #   split_args                extra arguments of tools/qwen4_split_gguf.py (the one-line switch for `--iq1s-as-iq1m`: [] = IQ1_S is read natively, which the CUDA and HIP engines of this tree do)
     #   backends                  where the engine takes the file's types (qwen4_intake.BACKEND_LISTS: cuda, hip and sycl (the SYCL port got the IQ2 / IQ1_S kernels of these files in 0.1.78); metal lacks IQ2_XXS/IQ2_XS/IQ2_S down and IQ1_S gate/up)
     #   ple_extra                 more PLE tables the engine reads for this build (ISTA's recommended BF16 table, 40.96 GB; Strata downloads the Q8_0 one)
@@ -1015,6 +1015,30 @@ GGUF_QUANTS = {
     "GSQ-RCO-IQ3_XXS": {"title": "GSQ-RCO-IQ3_XXS (ISTA-DASLab GGUF)", "hint": "ISTA-DASLab's 3.25 bits per weight, with its own draft layer", "top1": None, "kl": None, "vram_min_gib": 16.0, "extra_gb": 17.5,
                         "trunk_view": 15_051_128_128, "pack": 1_800_000_000, "ple": "Q8_0", "bpw": 3.25,
                         "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF", "revision": "57c1c9fe6aeb68330d48cbe970f17e514896ba88", "mtp_in_file": True, "mtp_bytes": 576 * 2 ** 20,
+                        # this fork's per-build launch numbers (the pack README's own verified recipe for this file): the draft-confidence
+                        # threshold --spec-min-p 0.25 (GGUF_SPEC_MIN_P's family 0.5 is the fallback of every other quant) and the K/V format
+                        # k8v4 (kv_default consults this; the memory-lean default this pack ships at 132K, with the elastic --kv-grow that
+                        # gguf_engine_args adds for this build instead of --kv-resident).  A start the person configured (an explicit --kv,
+                        # --spec-min-p of their own) is not touched.
+                        "spec_min_p": "0.25", "kv_default": "k8v4",
+                        # run_env (this fork): the measured hybrid-offload switches this build's launch writes on its own.  Every one is
+                        # bit-exact or answer-preserving in the docs' own A/Bs, so they follow the file wherever it runs: STRATA_EXCHANGE_ROTATE
+                        # (docs/EXCHANGE_ROTATION.md: decode +8.1% token-identical, the tier window cost ~1 ms -> 0.06 ms), STRATA_KQ256
+                        # (docs/QUANTS.md: 11-20% off CPU expert time in a 3-4 token verify window - this build ships its draft layer, so its
+                        # decode runs MTP windows that pay it), STRATA_CACHE_MESSAGE_BOUNDARY (docs/MESSAGE_BOUNDARY_CACHE.md: first-edit
+                        # -33.1%, reused prefix 22,016 -> 32,831 tokens; prefixes >=8,192, tail <=1,024) and STRATA_KV_PREFETCH
+                        # (docs/KV_PREFETCH.md: prefill +5.3% at 32K, +4.1% at 64K); plus STRATA_TINY_CACHE (docs/QUANTS.md: the <15%-coverage
+                        # cache rules - 16 swaps instead of 96, the top quarter of the profile pinned; with the drafter resident this build's
+                        # VRAM cache sits at ~8-10% of the experts, squarely in that territory), STRATA_CKPT_ASYNC (docs/SETTINGS.md: the
+                        # checkpoints write off the window's critical path) and STRATA_FILE_RELEASE (docs/DETAILS.md, a Windows path: the
+                        # file-backed expert pages trimmed after the GPU upload, RAM headroom for the resident arena).  A value the person set
+                        # (any of them =0) wins over these (setup.carry_over keeps it), and STRATA_SM61_PERF=0-class arch tables are the
+                        # engine's own, separate from these.  The KVA pair (STRATA_KVA / STRATA_KVA_ANY_MODEL, docs/KVA.md: +12% prompt at
+                        # 14K, +20% at 30K on a Pascal P100 at IQ3_XXS, with the documented small quality tradeoff) is deliberately NOT here:
+                        # it changes answers, so it rides its own switch (speed_switches.py gsq_long_prompts) and setup writes it only for
+                        # this build's config - the same rule the engine's own answer-changing opt-ins follow.
+                        "run_env": {"STRATA_EXCHANGE_ROTATE": "1", "STRATA_KQ256": "1", "STRATA_CACHE_MESSAGE_BOUNDARY": "1", "STRATA_KV_PREFETCH": "1",
+                                    "STRATA_TINY_CACHE": "1", "STRATA_CKPT_ASYNC": "1", "STRATA_FILE_RELEASE": "1"},
                         "split_args": [], "backends": ("cuda", "hip", "sycl"), "ple_extra": ("BF16",), "credit": "made with GSQ and RCO at IST Austria",
                         "shard1": ("Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", 15_537_914_144, "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033"),
                         "remote": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
@@ -1094,9 +1118,11 @@ GGUF_SPEC_MIN_P = "0.5"                                      # `--spec-min-p` wi
 GGUF_SPEC_DEFAULT_K = 3
 
 
-def gguf_spec_args(k=None) -> list[str]:
-    """The speculative flags of the GGUF build with the drafter: `--spec K --spec-min-p 0.5`."""
-    return ["--spec", str(int(k) if k else GGUF_SPEC_DEFAULT_K), "--spec-min-p", GGUF_SPEC_MIN_P]
+def gguf_spec_args(k=None, build=None) -> list[str]:
+    """The speculative flags of the GGUF build with the drafter: `--spec K --spec-min-p 0.5` (K from `k` or the default 3).  This
+    fork: a build row's own "spec_min_p" wins over the family 0.5 - the GSQ-RCO-IQ3_XXS pack README's verified `--spec-min-p 0.25`."""
+    min_p = (GGUF_QUANTS[_quant(build)].get("spec_min_p") if build is not None else None) or GGUF_SPEC_MIN_P
+    return ["--spec", str(int(k) if k else GGUF_SPEC_DEFAULT_K), "--spec-min-p", str(min_p)]
 GGUF_ABOUT = "Unsloth's UD-Q4_K_XL GGUF of the model, community-supported (the same engine reads it); setup prepares it for the engine, which takes a few minutes"
 
 
@@ -1394,8 +1420,12 @@ def kv_choices(build, backend=None) -> list[str]:
 
 
 def kv_default(build) -> str:
-    """The K/V format of a start that names none: int8 where the engine takes it (the GGUF build; the .strata builds once KV_READY says so), else fp16 (what the engine allocates without a flag)."""
-    word = KV_DEFAULT[loop_source(build)]
+    """The K/V format of a start that names none: int8 where the engine takes it (the GGUF build; the .strata builds once KV_READY says so), else fp16 (what the engine allocates without a flag).
+    This fork: a GGUF row's own "kv_default" wins - the GSQ-RCO-IQ3_XXS pack README's k8v4, the memory-lean recipe this pack ships at 132K with the elastic --kv-grow (gguf_engine_args)."""
+    row = GGUF_QUANTS[_quant(build)]
+    word = row.get("kv_default") if isinstance(row, dict) else None
+    if not word:
+        word = KV_DEFAULT[loop_source(build)]
     return word if kv_ready(build, word) else "fp16"
 
 
@@ -1578,9 +1608,48 @@ def gguf_split_args(build=None) -> list[str]:
     return [str(a) for a in GGUF_QUANTS[_quant(build)].get("split_args") or []]
 
 
+#: the reasoning default this fork writes for the GSQ-RCO-IQ3_XXS build only: effort "low" (the engine serves xhigh by
+#: default; on the paired Qwen A/B the same model at low effort answered in 3.4x less time and scored higher, a 21-minute run
+#: to 137 s documented, and every thinking token pays this box's decode rate) and a 768-token thinking ceiling (serve: "thinking
+#: budget reached (N tokens): wrapping up the thinking") - enough for real reasoning, stops the spiral.  The effort default rides
+#: qwen4_effort's fallback (the person's own --effort / --thinking wins over it); the budget is written by setup only for a
+#: config that does not name it, so an app/GUI value of the key is never touched ("no clobbering").
+GSQ_IQ3_XXS_EFFORT = "low"
+GSQ_IQ3_XXS_REASONING_BUDGET = 768
+
+
+def gsq_effort_default(build: str | None) -> str:
+    """The effort level setup falls back to for this build when the person named none: this fork's "low" for GSQ-RCO-IQ3_XXS
+    (GSQ_IQ3_XXS_EFFORT), the family default (DEFAULT_EFFORT) for every other build."""
+    return GSQ_IQ3_XXS_EFFORT if _quant(build) == "GSQ-RCO-IQ3_XXS" else DEFAULT_EFFORT
+
+
+def gsq_kva_env(build: str | None) -> dict:
+    """The KVA pair this fork writes into the GSQ-RCO-IQ3_XXS build's run config (docs/KVA.md: +12% prompt at 14K, +20% at 30K
+    on a Pascal-class card at IQ3_XXS, with the documented small quality tradeoff - KL ~0.018-0.020 nats, top-1 unchanged;
+    STRATA_KVA_ANY_MODEL because this pack's shape is not on the engine's built-in KVA model list): the gsq_long_prompts
+    switch's own two entries (speed_switches.py), so the app's switch reads On and turning it Off removes them until the next
+    setup run.  {} for every other build.  The run_env row carries only the bit-exact entries; this pair is answer-changing,
+    which is why it rides its own switch."""
+    if _quant(build) != "GSQ-RCO-IQ3_XXS":
+        return {}
+    return {"STRATA_KVA": "1", "STRATA_KVA_ANY_MODEL": "1"}
+
+
+def gsq_reasoning_defaults(build: str | None) -> dict:
+    """The reasoning keys setup writes for this build when the person has not set them: the thinking budget for the
+    GSQ-RCO-IQ3_XXS build; {} for every other build.  The effort level is not written here - it rides qwen4_effort's
+    fallback (gsq_effort_default), where the person's own --effort / --thinking choice wins.  Applied after carry_over, only
+    to keys absent from the finished config and from the old one, so a value the person or the app put there always wins."""
+    if _quant(build) != "GSQ-RCO-IQ3_XXS":
+        return {}
+    return {"reasoning_budget_tokens": GSQ_IQ3_XXS_REASONING_BUDGET}
+
+
 def gguf_run_env(build=None) -> dict[str, str]:
     """The run config's "env" entries setup writes for this build ({} for every Unsloth build and every .strata build): the "run_env" of the GSQ-RCO-IQ2_S and GSQ-RCO-IQ3_S rows (STRATA_SPEC_COST=1, the engine's cost-aware MTP window: it only
-    changes which drafts are attempted, every draft is verified; R9700 and RTX 5090 A/Bs of lane ISTA, texts byte-identical).  An unknown build is the default build's: nothing."""
+    changes which drafts are attempted, every draft is verified; R9700 and RTX 5090 A/Bs of lane ISTA, texts byte-identical) and of the GSQ-RCO-IQ3_XXS row of this fork (the four bit-exact hybrid-offload switches of its own
+    comment there).  An unknown build is the default build's: nothing."""
     return {str(k): str(v) for k, v in (GGUF_QUANTS[_quant(build)].get("run_env") or {}).items()}
 
 
@@ -1691,22 +1760,65 @@ def kv_resident_args(vram_gb, ram_gb, ctx, *, unified: bool = False, kv: str = "
     return ["--kv-resident", str(int(n))] if n else []
 
 
-def gguf_engine_args(trunk, ple_shard, *, pack=None, profile=None, mtp_rt=None, vision=None, loop=None, ctx=None, kv=None, spec_k=None, vram_gb=None, ram_gb=None, unified: bool = False, backend=None) -> list[str]:
+def gguf_engine_args(trunk, ple_shard, *, pack=None, profile=None, mtp_rt=None, vision=None, loop=None, ctx=None, kv=None, spec_k=None, vram_gb=None, ram_gb=None, unified: bool = False, backend=None, model=None) -> list[str]:
     """The engine's arguments of the GGUF build: --native trunk40.gguf --native-dense-gguf trunk40.gguf --ple-gguf <shard 2>, plus --mtp <rt> --spec 4 when the sidecar is on,
-    and --kv-resident N (the elastic KV) when the card and the RAM are given and the context is 64K or more (kv_resident_args).  `--kv` is left out on a Mac (`backend` "metal": the Metal engine stores int8 only and ignores the flag)."""
+    and --kv-resident N (the elastic KV) when the card and the RAM are given and the context is 64K or more (kv_resident_args).  `--kv` is left out on a Mac (`backend` "metal": the Metal engine stores int8 only and ignores the flag).
+
+    This fork, for the GSQ-RCO-IQ3_XXS build only (`model`, the pack README's own verified recipe for this file): `--spec-min-p` from the row (0.25, not the family 0.5),
+    the K/V recipe k8v4 + the elastic `--kv-grow` instead of the streamed --kv-resident of the generic path, the prefill head-alias with its mandatory 960 MiB reserve
+    (docs/PREFILL_HEAD_ALIAS.md) whenever the drafter is on, and the measured pair `--adapt-async 1` + `--prompt-cache-tail` (docs/EXCHANGE_ROTATION.md's stacked
+    170.1 -> 185.6 t/s example; docs/PROMPT_CACHE_TAIL.md).  Every other quant and every caller that names no `model` gets exactly the arguments as before."""
     out = (["--pack", str(pack)] if pack else []) + ["--native", str(trunk), "--native-dense-gguf", str(trunk), "--ple-gguf", str(ple_shard)]
     if profile:
         out += ["--expert-profile", str(profile)]
     out += gguf_run_args(backend)
+    # this fork's model-scoped recipe applies to the GSQ-RCO-IQ3_XXS build on a CUDA build (the engine paths it steers are
+    # the NVIDIA ones, as the build's two switches also say); every other quant and every other backend is unchanged.
+    gsq = _quant(model) == "GSQ-RCO-IQ3_XXS" and str(backend or "cuda").lower() == "cuda"
+    if gsq:
+        # the pack README's own command leaves --prefill to the engine's auto (docs/PREFILL.md and the optimization table's own
+        # C3/C10 rows: auto sizes the chunk to the FREE VRAM at read time, and the head-alias block below is what gives a 6 GB card
+        # the head-room), and the reserve the alias mandates (issue #4098: 960 MiB is the floor below which every request failed
+        # the head-restore) raises the generic 512 in place - never a second flag.  A value the person set (a --vram-reserve-mib of
+        # their own, the app's reserve card) still wins: setup_config replaces this one when asked, and the app raises it at a Load.
+        if "--prefill" in out[:-1]:
+            out[out.index("--prefill") + 1] = "auto"
+        if "--vram-reserve-mib" in out[:-1]:
+            out[out.index("--vram-reserve-mib") + 1] = "960"
+        else:
+            out += ["--vram-reserve-mib", "960"]
     if kv_flag_wanted(backend):
-        out += ["--kv", kv if kv_ready(GGUF_BUILD, kv) else kv_default(GGUF_BUILD)]          # the K/V format (default int8: same quality as fp16, faster prompt reading); a format not ready (fp8 for now) becomes the default
+        out += ["--kv", kv if kv_ready(GGUF_BUILD, kv) else kv_default(model or GGUF_BUILD)]          # the K/V format (default int8: same quality as fp16, faster prompt reading; this fork: a start that names none and runs this build gets the row's k8v4); a format not ready (fp8 for now) becomes the default
     out += loop_engine_args(loop, GGUF_BUILD)             # the GGUF build's coda is universal
     if vision:
         out += ["--vision"]                      # a bare flag: the picture reader is the run config's "vision" section (strata-vision with the mmproj), as for Flash-Next
-    out += (([ENGINE_FILE_FLAGS["mtp"], str(mtp_rt)] + gguf_spec_args(spec_k)) if mtp_rt and not loop_drops_mtp(GGUF_BUILD, backend, loop) else GGUF_PLAIN_SPEC)      # Loop on: no --mtp (loop_drops_mtp)
+    if mtp_rt and not loop_drops_mtp(GGUF_BUILD, backend, loop):
+        out += [ENGINE_FILE_FLAGS["mtp"], str(mtp_rt)] + gguf_spec_args(spec_k, build=model)
+        if gsq:
+            # docs/PREFILL_HEAD_ALIAS.md on a 6/8 GB card: prefill 256 -> 583 t/s (+125%) and decode +19% with the alias, which
+            # lends the output head's VRAM to the prompt path between request phases - taken only with the batched prompt path
+            # (--short-read 0, which the engine itself requires beside the alias) and the drafter on.  The reserve above is the
+            # doc's own mandatory floor.  If a read aborts near its end (issue #2724) or cold prefill turns ~3x slower, the
+            # way back is removing these two flags (the app's Arguments list, or a setup run after --mtp off).
+            out += ["--prefill-head-alias", "--short-read", "0"]
+    else:
+        out += list(GGUF_PLAIN_SPEC)                # Loop on: no --mtp (loop_drops_mtp)
     if ctx:
         out += ["--max-context", str(int(ctx))]
-        out += kv_resident_args(vram_gb, ram_gb, ctx, unified=unified, kv=kv if kv in KV_CHOICES["gguf"] else KV_DEFAULT["gguf"], backend=backend)
+        if gsq:
+            # the pack README's own K/V recipe at 132K: the elastic --kv-grow (the K/V takes VRAM only for the cells the requests
+            # actually reach, so the expert cache holds the rest; the engine itself turns it off with a line on a start whose shape
+            # cannot take it) instead of the generic path's streamed --kv-resident - both cannot hold, and this file's own recipe
+            # names the elastic one.
+            out += ["--kv-grow"]
+        else:
+            out += kv_resident_args(vram_gb, ram_gb, ctx, unified=unified, kv=kv if kv in KV_CHOICES["gguf"] else KV_DEFAULT["gguf"], backend=backend)
+    if gsq:
+        # the recipe's measured pair that needs neither the drafter nor a context number: --adapt-async 1 moves the expert
+        # cache's swaps between windows onto a helper thread (tune_knobs' class A arm for a RAM-bound resident box; stacks with
+        # STRATA_EXCHANGE_ROTATE), and --prompt-cache-tail adds the near-tail checkpoint (a branch near the end reuses almost the
+        # whole prefix).  Both need --serve, which is how this family's start script runs.
+        out += ["--adapt-async", "1", "--prompt-cache-tail"]
     return out
 
 #: every file the family knows (any build, the PLE tables, the sidecar, the Vision shard, the Loop file)
@@ -1931,10 +2043,11 @@ METAL_MTP_SOURCE_FILE = "mtp-source.txt"                  # beside the converted
 SYCL_GGUF_MTP_ARGS = ("--mtp-q4", "proj", "--mtp-hnorm", "stream")
 
 
-def mtp_engine_args(mtp: str | os.PathLike | None, mode: str | None = "auto", gguf: bool = False, spec_k=None, metal: bool = False, mac_gguf: bool = False, sycl: bool = False, main: bool = False) -> list[str]:
+def mtp_engine_args(mtp: str | os.PathLike | None, mode: str | None = "auto", gguf: bool = False, spec_k=None, metal: bool = False, mac_gguf: bool = False, sycl: bool = False, main: bool = False, build=None) -> list[str]:
     """The sidecar's flags for a start: nothing for off or no file; `--mtp FILE` for auto and on (the engine's own rule decides in auto, as for the other speculative sidecars).  PROVISIONAL (see ENGINE_FILE_FLAGS).
     On a Mac (`metal`, a .strata tier): `--mtp <rt>` only, the depth stays the `--spec 2` already in the arguments (Q4-METAL's measurements).
-    On the main `strata` engine (`main`, a `.strata` tier on CUDA/HIP/SYCL): `--mtp <rt> --spec <K>` (default K=2)."""
+    On the main `strata` engine (`main`, a `.strata` tier on CUDA/HIP/SYCL): `--mtp <rt> --spec <K>` (default K=2).  This fork: `build` (the quant of a
+    GGUF start) reaches gguf_spec_args, so the GSQ-RCO-IQ3_XXS pack README's own `--spec-min-p 0.25` rides the pair a serve writes at start."""
     if not mtp or str(mode or "auto").lower() == "off":
         return []
     if mac_gguf:                                           # a UD build on a Mac (Q4-METAL2, M5 Max): `--mtp <rt> --spec 3`, no --spec-min-p
@@ -1945,7 +2058,7 @@ def mtp_engine_args(mtp: str | os.PathLike | None, mode: str | None = "auto", gg
         return [ENGINE_FILE_FLAGS["mtp"], str(mtp), "--spec", str(int(spec_k) if spec_k else 2)]
     if not gguf:                                           # a .strata build: the engine's own spelling, only when it takes it (STRATA_BUILD_FLAG_READY["mtp"])
         return [STRATA_BUILD_FLAGS["mtp"], str(mtp), *STRATA_SPEC_ARGS] if STRATA_BUILD_FLAG_READY["mtp"] else []
-    return [ENGINE_FILE_FLAGS["mtp"], str(mtp)] + gguf_spec_args(spec_k) + (list(SYCL_GGUF_MTP_ARGS) if sycl else [])
+    return [ENGINE_FILE_FLAGS["mtp"], str(mtp)] + gguf_spec_args(spec_k, build=build) + (list(SYCL_GGUF_MTP_ARGS) if sycl else [])
 
 
 # ---- download sources (the shipped list is the private Hugging Face repo until `released` is true) ----
