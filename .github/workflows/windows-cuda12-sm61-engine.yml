@@ -52,7 +52,7 @@ jobs:
             throw "CUDA 12.8 install did not produce nvcc.exe at $cuda\bin"
           }
           Add-Content $env:GITHUB_ENV "CUDA_PATH=$cuda"
-          Add-Content $env:GITHUB_ENV "CUDA_PATH_V12_9=$cuda"   # build_cuda_windows.py reads CUDA_PATH_V12_9, or CUDA_PATH
+          Add-Content $env:GITHUB_ENV "CUDA_PATH_V12_8=$cuda"   # build_cuda_windows.py reads CUDA_PATH_V12_8, or CUDA_PATH
           Add-Content $env:GITHUB_PATH "$cuda\bin"
           & "$cuda\bin\nvcc.exe" --version | Select-Object -Last 2
       - name: Build the engine package

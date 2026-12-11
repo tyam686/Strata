@@ -2,10 +2,10 @@
 """Build the Windows NVIDIA engine package (the cuda13 and cuda12 engine zips of the release feed).
 
     py -3 packaging\\build_cuda_windows.py cuda13     CUDA 13.0: sm_75 / 86 / 89 / 120 machine code + compute_120 PTX
-    py -3 packaging\\build_cuda_windows.py cuda12     CUDA 12.9: sm_60 / 61 / 70 / 75 / 80 / 86 / 89 + compute_89 PTX, -DSTRATA_EXPERIMENTAL_SM60=ON
+    py -3 packaging\\build_cuda_windows.py cuda12     CUDA 12.8 (this fork): sm_60 / 61 / 70 / 75 / 80 / 86 / 89 + compute_89 PTX, -DSTRATA_EXPERIMENTAL_SM60=ON
 
 Run it on a Windows PC with Visual Studio 2022 Build Tools (C++ workload), CMake + Ninja, Python 3.10+ and the CUDA toolkit of the variant
-(CUDA_PATH_V13_0 / CUDA_PATH_V12_9 as its installer sets them, or CUDA_PATH pointing at it). ggml and the picture reader's sources are the
+(CUDA_PATH_V13_0 / CUDA_PATH_V12_8 as its installer sets them, or CUDA_PATH pointing at it). ggml and the picture reader's sources are the
 vendored third_party trees: nothing is downloaded. The package lands in OUT (default <repo>\\out-engine-win-<variant>). Nothing is uploaded.
 
 The steps are the release's: the engine configure line below, `strata` (+ `strata_kq` when the build tree has it), the picture reader for the
@@ -44,7 +44,10 @@ VARIANTS = {
     # variant: (CUDA version, archs, min driver, extra configure arguments)
     "cuda13": ("13.0", (75, 86, 89, 120), "580.65", []),
     # cuda12: 120 before 89, so the PTX (for the last arch) stays compute_89 while a Blackwell card gets machine code (#5784)
-    "cuda12": ("12.9", (60, 61, 70, 75, 80, 86, 120, 89), "576.02", ["-DSTRATA_EXPERIMENTAL_SM60=ON"]),
+    # this fork: the GSQ-RCO package builds the variant on the CUDA 12.8 toolkit (12.8.1) instead of 12.9 - the version the fork's audit
+    # targets (the STRATA_DMA_BATCH gate moved to CUDART_VERSION >= 12080 and was compile- and run-checked on the 12.8 definition) and the
+    # one a Pascal card's 570.26+ driver runs; 12.9 would demand a 576.02 driver. Min driver 570.26 matches the 12.8 toolkit's own driver.
+    "cuda12": ("12.8", (60, 61, 70, 75, 80, 86, 120, 89), "570.26", ["-DSTRATA_EXPERIMENTAL_SM60=ON"]),
 }
 VCVARS = [Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / r"Microsoft Visual Studio\2022\BuildTools",
           Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / r"Microsoft Visual Studio\2022\Community",
