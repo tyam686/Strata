@@ -1,8 +1,8 @@
-name: Probe VS toolchain on the runner
+name: Probe VS toolchain on the windows-2022 runner
 
-# Diagnostic-only workflow (fork CI work): prints what Visual Studio editions and vcvars64.bat
-# files actually exist on the windows-2025 image and whether calling vcvars64 puts cl.exe on PATH.
-# Runs only when this file itself changes; safe to delete.
+# Diagnostic-only workflow (fork CI work): prints what Visual Studio editions, vcvars64.bat
+# files and MSVC toolsets actually exist on the windows-2022 image, and which cl.exe version
+# a plain vcvars64 call puts on PATH. Runs only when this file itself changes; delete after use.
 
 on:
   workflow_dispatch:
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   probe:
-    runs-on: windows-2025
+    runs-on: windows-2022
     steps:
       - name: Probe
         shell: cmd
@@ -30,7 +30,8 @@ jobs:
           echo == Visual Studio roots ==
           dir /b "C:\Program Files\Microsoft Visual Studio" 2>nul
           echo.
-          dir /b "C:\Program Files\Microsoft Visual Studio\2022" 2>nul
+          echo == installed MSVC toolsets (Enterprise) ==
+          dir /b "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC" 2>nul
           echo.
           echo == cl on PATH before vcvars ==
           where cl 2>nul
@@ -39,6 +40,12 @@ jobs:
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
           where cl 2>nul
           echo errorlevel after vcvars: %ERRORLEVEL%
+          echo VCToolsVersion after vcvars: %VCToolsVersion%
           echo.
-          echo == PATH after vcvars ==
-          echo %PATH%
+          echo == cl banner ==
+          cl 2>&1
+          echo.
+          echo == cmake and ninja ==
+          cmake --version 2>nul
+          ninja --version 2>nul
+          py -3 --version 2>nul
