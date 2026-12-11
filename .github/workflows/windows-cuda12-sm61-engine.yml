@@ -4,6 +4,10 @@ name: Windows engine (CUDA 12.8, GTX 10-series)
 # tools/packaging/build_cuda_windows.py owns every step of the release build (the engine configure line, strata, the picture reader,
 # BUILD.json, package_engine.py with the CUDA DLLs); ARCHS=61 pins the machine code to the card, and the cuda12 variant carries
 # -DSTRATA_EXPERIMENTAL_SM60=ON itself. The uploaded artifact is the engine zip the Desktop app's engine component installs.
+#
+# windows-2022, not windows-2025: the 2025 image no longer carries Visual Studio 2022 - its only VS is the 2026 one (VS 18), which
+# CUDA 12.8's nvcc cannot use as host compiler. The 2022 image has VS 2022 Enterprise (MSVC 14.44), the same combination
+# llama.cpp's own CUDA CI builds with, and build_cuda_windows.py's VCVARS covers the Enterprise edition.
 
 on:
   workflow_dispatch:
@@ -25,7 +29,7 @@ concurrency:
 jobs:
   build:
     name: CUDA 12.8 engine zip (sm_61)
-    runs-on: windows-2025
+    runs-on: windows-2022
     timeout-minutes: 150
     env:
       ARCHS: '61'
