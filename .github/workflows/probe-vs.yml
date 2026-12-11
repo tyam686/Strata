@@ -1,0 +1,44 @@
+name: Probe VS toolchain on the runner
+
+# Diagnostic-only workflow (fork CI work): prints what Visual Studio editions and vcvars64.bat
+# files actually exist on the windows-2025 image and whether calling vcvars64 puts cl.exe on PATH.
+# Runs only when this file itself changes; safe to delete.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [pascal-gsq-profile]
+    paths: ['.github/workflows/probe-vs.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2025
+    steps:
+      - name: Probe
+        shell: cmd
+        run: |
+          echo == vswhere all installations ==
+          "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -all -products * -format json
+          echo.
+          echo == candidate vcvars64.bat files ==
+          for %%D in ("BuildTools" "Community" "Enterprise" "Professional") do @if exist "C:\Program Files\Microsoft Visual Studio\2022\%%~D\VC\Auxiliary\Build\vcvars64.bat" (echo FOUND   C:\Program Files\Microsoft Visual Studio\2022\%%~D) else (echo MISSING C:\Program Files\Microsoft Visual Studio\2022\%%~D)
+          if exist "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" (echo FOUND   x86 BuildTools) else (echo MISSING x86 BuildTools)
+          echo.
+          echo == Visual Studio roots ==
+          dir /b "C:\Program Files\Microsoft Visual Studio" 2>nul
+          echo.
+          dir /b "C:\Program Files\Microsoft Visual Studio\2022" 2>nul
+          echo.
+          echo == cl on PATH before vcvars ==
+          where cl 2>nul
+          echo.
+          echo == Enterprise vcvars64 test ==
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
+          where cl 2>nul
+          echo errorlevel after vcvars: %ERRORLEVEL%
+          echo.
+          echo == PATH after vcvars ==
+          echo %PATH%
