@@ -18,6 +18,11 @@
 // (docs/BATCHED_DMA.md names CUDA 13 only because that is where the path was first measured), so a Pascal card on
 // the CUDA 12.8 engine (the last toolkit with sm_61 support) can run the batched submission too.  Mode 2 keeps its
 // own 13.4 gate: the overlap hint flag did not exist before CUDA 13.4.
+//
+// The call itself splits on the toolkit: CUDA 12.8's signature carries a failIdx out-param between numAttrs and
+// stream (MSVC: cudaMemcpyBatchAsync(dsts, srcs, sizes, count, attrs, attrsIdxs, numAttrs, failIdx, stream)); CUDA
+// 13 dropped it (the call below is exactly upstream's, which compiles on 13). attrsIdxs = {0} with numAttrs = 1 is
+// the one-attribute-for-every-copy form either way: attrs[0] covers copies 0..count-1.
 #include <cuda_runtime.h>
 
 #include <array>
@@ -83,11 +88,17 @@ inline cudaError_t copy_blobs(void* const* dst, const void* const* src, const si
 #if CUDART_VERSION >= 13040
             if (batch_mode == 2) attr.flags = cudaMemcpyFlagPreferOverlapWithCompute;
 #endif
-            size_t first = 0;
+            size_t first = 0;   // attrsIdxs[0]: attr[0] covers copies 0..n-1
             std::array<void*, cap> dsts{};
             std::array<size_t, cap> sizes{};
             for (size_t i = 0; i < n; ++i) { dsts[i] = dst[i]; sizes[i] = bytes[i]; }
+#if CUDART_VERSION >= 13000
             const cudaError_t e = cudaMemcpyBatchAsync(dsts.data(), srcs.data(), sizes.data(), n, &attr, &first, 1, stream);
+#else
+            // CUDA 12.8 still has the failIdx out-param (SIZE_MAX when the error is not about a single copy); CUDA 13 removed it.
+            size_t fail_idx = 0;
+            const cudaError_t e = cudaMemcpyBatchAsync(dsts.data(), srcs.data(), sizes.data(), n, &attr, &first, 1, &fail_idx, stream);
+#endif
             if (e == cudaSuccess) return cudaSuccess;
             static bool warned = false;
             if (!warned) {
